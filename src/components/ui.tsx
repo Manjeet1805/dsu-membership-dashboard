@@ -1,12 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import {
-  INTERVAL_LABEL,
-  PAYMENT_STATUS_LABEL,
-  STATUS_LABEL,
-  type BillingInterval,
-  type MemberStatus,
-  type PaymentStatus,
-} from "@/lib/types";
+import type { MemberStatus, PaymentStatus } from "@/lib/types";
+import { PROGRAMS, type ProgramId } from "@/lib/programs";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 
 type IconType = ComponentType<{ className?: string }>;
 
@@ -22,7 +17,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-white">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{title}</h1>
         {description && <p className="mt-1 text-sm text-slate-400">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -55,14 +50,15 @@ const statusTone: Record<MemberStatus, Tone> = {
   active: "emerald",
   due: "amber",
   unpaid: "rose",
+  completed: "teal",
   cancelled: "slate",
 };
 
-export function StatusBadge({ status }: { status: MemberStatus }) {
+export function StatusBadge({ status, t }: { status: MemberStatus; t: Dictionary }) {
   return (
     <Badge tone={statusTone[status]}>
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {STATUS_LABEL[status]}
+      {t.memberStatus[status]}
     </Badge>
   );
 }
@@ -73,13 +69,47 @@ const paymentTone: Record<PaymentStatus, Tone> = {
   unpaid: "rose",
 };
 
-export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
-  return <Badge tone={paymentTone[status]}>{PAYMENT_STATUS_LABEL[status]}</Badge>;
+export function PaymentStatusBadge({ status, t }: { status: PaymentStatus; t: Dictionary }) {
+  return <Badge tone={paymentTone[status]}>{t.paymentStatus[status]}</Badge>;
 }
 
-export function IntervalBadge({ interval }: { interval: BillingInterval }) {
+export function ProgramBadge({ program }: { program: ProgramId }) {
+  const style =
+    program === "gold"
+      ? "bg-amber-400/10 text-amber-200 ring-amber-300/30"
+      : "bg-slate-200/10 text-slate-100 ring-slate-200/30";
   return (
-    <Badge tone={interval === "monthly" ? "teal" : "violet"}>{INTERVAL_LABEL[interval]}</Badge>
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${style}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${program === "gold" ? "bg-amber-300" : "bg-slate-200"}`} />
+      {PROGRAMS[program]?.name ?? program}
+    </span>
+  );
+}
+
+/** Fortschrittsbalken für bezahlte Raten */
+export function InstallmentProgress({
+  paid,
+  total,
+  label,
+}: {
+  paid: number;
+  total: number;
+  label: string;
+}) {
+  return (
+    <div className="min-w-24">
+      <div className="flex gap-1">
+        {Array.from({ length: total }, (_, i) => (
+          <span
+            key={i}
+            className={`h-1.5 flex-1 rounded-full ${i < paid ? "bg-emerald-400" : "bg-slate-700"}`}
+          />
+        ))}
+      </div>
+      <p className="mt-1 text-xs tabular-nums text-slate-400">{label}</p>
+    </div>
   );
 }
 
@@ -104,7 +134,7 @@ export function StatCard({
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-3 text-3xl font-semibold tracking-tight text-white tabular-nums">{value}</p>
+      <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-50 tabular-nums">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   );

@@ -8,15 +8,17 @@ import {
   runCheckAction,
   type ActionResult,
 } from "@/app/actions";
+import { useI18n } from "@/lib/i18n/client";
 
 function useAction() {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const { t } = useI18n();
   const run = (fn: () => Promise<ActionResult>) =>
     start(async () => {
       setError(null);
       const res = await fn();
-      if (!res.ok) setError(res.message ?? "Fehler");
+      if (!res.ok) setError(res.message ?? t.common.error);
     });
   return { pending, error, run };
 }
@@ -29,6 +31,7 @@ function ErrorText({ error }: { error: string | null }) {
 /** Buttons für eine fällige Zahlung: Bezahlt / Nicht bezahlt */
 export function PaymentDecision({ paymentId }: { paymentId: string }) {
   const { pending, error, run } = useAction();
+  const { t } = useI18n();
   const [which, setWhich] = useState<"paid" | "unpaid" | null>(null);
 
   return (
@@ -48,7 +51,7 @@ export function PaymentDecision({ paymentId }: { paymentId: string }) {
           ) : (
             <Check className="h-3.5 w-3.5" />
           )}
-          Bezahlt
+          {t.due.paid}
         </button>
         <button
           type="button"
@@ -64,7 +67,7 @@ export function PaymentDecision({ paymentId }: { paymentId: string }) {
           ) : (
             <Ban className="h-3.5 w-3.5" />
           )}
-          Nicht bezahlt
+          {t.due.notPaid}
         </button>
       </div>
       <ErrorText error={error} />
@@ -75,6 +78,7 @@ export function PaymentDecision({ paymentId }: { paymentId: string }) {
 /** "Doch bezahlt" für Einträge in der Nicht-bezahlt-Liste */
 export function LatePaidButton({ paymentId }: { paymentId: string }) {
   const { pending, error, run } = useAction();
+  const { t } = useI18n();
   return (
     <div>
       <button
@@ -84,7 +88,7 @@ export function LatePaidButton({ paymentId }: { paymentId: string }) {
         className="btn btn-sm btn-success w-full sm:w-auto"
       >
         {pending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
-        Doch bezahlt
+        {t.unpaid.latePaid}
       </button>
       <ErrorText error={error} />
     </div>
@@ -95,6 +99,7 @@ export function LatePaidButton({ paymentId }: { paymentId: string }) {
 export function RunCheckButton() {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const { t } = useI18n();
 
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
@@ -110,7 +115,7 @@ export function RunCheckButton() {
         className="btn btn-secondary"
       >
         <RefreshCw className={`h-4 w-4 ${pending ? "animate-spin" : ""}`} />
-        Jetzt prüfen
+        {t.due.checkNow}
       </button>
       {msg && (
         <p className={`text-xs ${msg.ok ? "text-slate-400" : "text-rose-400"}`}>{msg.text}</p>
@@ -123,7 +128,7 @@ export function RunCheckButton() {
 export function ConfirmButton({
   onConfirm,
   children,
-  confirmLabel = "Ja, sicher",
+  confirmLabel,
   className = "btn btn-sm btn-ghost",
 }: {
   onConfirm: () => Promise<ActionResult>;
@@ -133,6 +138,7 @@ export function ConfirmButton({
 }) {
   const [asking, setAsking] = useState(false);
   const { pending, error, run } = useAction();
+  const { t } = useI18n();
 
   if (!asking) {
     return (
@@ -155,10 +161,10 @@ export function ConfirmButton({
         })}
       >
         {pending && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-        {confirmLabel}
+        {confirmLabel ?? t.confirm.sure}
       </button>
       <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAsking(false)}>
-        Abbrechen
+        {t.common.back}
       </button>
       <ErrorText error={error} />
     </span>

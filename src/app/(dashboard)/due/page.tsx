@@ -1,31 +1,36 @@
 import type { Metadata } from "next";
+import { getI18n } from "@/lib/i18n/server";
 import { BellRing, Mail, Phone } from "lucide-react";
 import { getPendingPayments } from "@/lib/data";
 import { requireSession } from "@/lib/session";
 import { formatDate, relativeDays, todayISO } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { EmptyState, IntervalBadge, PageHeader } from "@/components/ui";
+import { EmptyState, PageHeader, ProgramBadge } from "@/components/ui";
 import { PaymentDecision, RunCheckButton } from "@/components/action-buttons";
 
-export const metadata: Metadata = { title: "Fällige Zahlungen · DSU Membership" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: `${t.meta.due} · DSU Membership` };
+}
 
 export default async function DuePage() {
   await requireSession();
-  const [payments, today] = [await getPendingPayments(), todayISO()];
+  const [payments, { t, locale }] = await Promise.all([getPendingPayments(), getI18n()]);
+  const today = todayISO();
 
   return (
     <>
       <PageHeader
-        title="Fällige Zahlungen"
-        description="Jeden Morgen prüft das System automatisch, wer zahlen muss. Bestätige hier, ob das Geld angekommen ist."
+        title={t.due.title}
+        description={t.due.description}
         actions={<RunCheckButton />}
       />
 
       {payments.length === 0 ? (
         <EmptyState
           icon={BellRing}
-          title="Keine fälligen Zahlungen"
-          text="Sobald bei einem Mitglied der Zahlungstag erreicht ist, taucht es hier auf."
+          title={t.due.emptyTitle}
+          text={t.due.emptyText}
         />
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
@@ -34,7 +39,7 @@ export default async function DuePage() {
               <span className="absolute inset-y-0 left-0 w-1 bg-amber-400/80" />
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-base font-semibold text-white">{p.member?.name ?? "Unbekannt"}</p>
+                  <p className="truncate text-base font-semibold text-slate-50">{p.member?.name ?? t.common.unknown}</p>
                   <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-slate-400">
                     <Mail className="h-3 w-3 shrink-0" /> {p.member?.email}
                   </p>
@@ -45,14 +50,19 @@ export default async function DuePage() {
                   )}
                 </div>
                 <div className="text-right">
-                  <p className="text-lg font-semibold tabular-nums text-white">{formatMoney(p.amount)}</p>
-                  {p.member && <IntervalBadge interval={p.member.billing_interval} />}
+                  <p className="text-lg font-semibold tabular-nums text-slate-50">{formatMoney(p.amount, locale, p.currency)}</p>
+                  {p.member && <ProgramBadge program={p.member.program} />}
+                  {p.member && p.installment_no && (
+                    <p className="mt-1 text-xs text-slate-400">
+                      {t.due.installment(p.installment_no, p.member.installments_total)}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="mt-4 flex flex-col gap-3 border-t border-slate-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-slate-400">
-                  Fällig am <span className="tabular-nums text-slate-200">{formatDate(p.due_date)}</span>{" "}
-                  <span className="text-amber-400">({relativeDays(p.due_date, today)})</span>
+                  {t.due.dueOn} <span className="tabular-nums text-slate-200">{formatDate(p.due_date, locale)}</span>{" "}
+                  <span className="text-amber-400">({relativeDays(p.due_date, today, t)})</span>
                 </p>
                 <PaymentDecision paymentId={p.id} />
               </div>

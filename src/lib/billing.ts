@@ -1,121 +1,141 @@
-import "server-only";
-import { getSupabase } from "./supabase";
-import { nextDueDate, todayISO } from "./dates";
-import type { BillingInterval } from "./types";
+import type { BillingStore, NewMemberRow } from "./billing-store";
+import { dayOfMonth, nextDueDate, todayISO } from "./dates";
+import { PROGRAMS, type ProgramId } from "./programs";
+
+/**
+ * Zahlungslogik des Dashboards. Bewusst ohne direkte Datenbank-Abhängigkeit:
+ * Store und "heute" werden übergeben – so ist alles per Unit-Test prüfbar.
+ */
+export interface BillingContext {
+  store: BillingStore;
+  /** Heutiges Datum (YYYY-MM-DD). Standard: heute in APP_TIMEZONE */
+  today?: string;
+  /** Zeitstempel für resolved_at/updated_at. Standard: jetzt */
+  now?: () => string;
+}
+
+function ctxToday(ctx: BillingContext) {
+  return ctx.today ?? todayISO();
+}
+
+function ctxNow(ctx: BillingContext) {
+  return ctx.now ? ctx.now() : new Date().toISOString();
+}
+
+export interface NewMemberInput {
+  name: string;
+  email: string;
+  phone: string | null;
+  budget: string | null;
+  notes: string | null;
+  program: ProgramId;
+  start_date: string;
+}
+
+/**
+ * Baut ein neues Mitglied aus Programm + Startdatum.
+ * Ratenplan kommt fest aus dem Programm; die 1. Rate ist 1 Monat nach Start fällig.
+ */
+export function buildNewMember(input: NewMemberInput): NewMemberRow {
+  const plan = PROGRAMS[input.program];
+  if (!plan) throw new Error(`Unknown program: ${input.program}`);
+  const billingDay = dayOfMonth(input.start_date);
+  return {
+    ...input,
+    amount: plan.installmentAmount,
+    currency: plan.currency,
+    installments_total: plan.installments,
+    installments_paid: 0,
+    billing_interval: "monthly",
+    billing_day: billingDay,
+    next_due_date: nextDueDate(input.start_date, "monthly", billingDay),
+    status: "active",
+  };
+}
+
+export async function createMember(
+  ctx: BillingContext,
+  input: NewMemberInput,
+): Promise<{ id: string }> {
+  const created = await ctx.store.insertMember(buildNewMember(input));
+  // Liegt das Startdatum weit zurück, kann die 1. Rate schon fällig sein
+  await checkDuePayments(ctx);
+  return created;
+}
 
 /**
  * Kern des Cron-Jobs: Alle aktiven Mitglieder, deren Fälligkeitsdatum
- * heute oder früher ist, bekommen eine offene Zahlung und landen
- * unter "Fällige Zahlungen".
+ * heute oder früher ist, bekommen eine offene Zahlung (= Notification unter
+ * "Fällige Zahlungen") und den Status "due".
  */
-export async function checkDuePayments(): Promise<{ created: number }> {
-  const sb = getSupabase();
-  const today = todayISO();
+export async function checkDuePayments(ctx: BillingContext): Promise<{ created: number }> {
+  const members = await ctx.store.findDueMembers(ctxToday(ctx));
+  if (members.length === 0) return { created: 0 };
 
-  const { data: members, error } = await sb
-    .from("members")
-    .select("id, next_due_date, amount")
-    .eq("status", "active")
-    .lte("next_due_date", today);
+  await ctx.store.insertPendingPayments(
+    members.map((m) => ({
+      member_id: m.id,
+      due_date: m.next_due_date,
+      amount: m.amount,
+      currency: m.currency,
+      installment_no: Math.min(m.installments_paid + 1, m.installments_total),
+      status: "pending" as const,
+    })),
+  );
 
-  if (error) throw new Error(`Fällige Mitglieder laden: ${error.message}`);
-  if (!members || members.length === 0) return { created: 0 };
-
-  const rows = members.map((m) => ({
-    member_id: m.id,
-    due_date: m.next_due_date,
-    amount: m.amount,
-    status: "pending" as const,
-  }));
-
-  const { error: insertError } = await sb
-    .from("payments")
-    .upsert(rows, { onConflict: "member_id,due_date", ignoreDuplicates: true });
-  if (insertError) throw new Error(`Zahlungen anlegen: ${insertError.message}`);
-
-  const { error: updateError } = await sb
-    .from("members")
-    .update({ status: "due", updated_at: new Date().toISOString() })
-    .in(
-      "id",
-      members.map((m) => m.id),
-    );
-  if (updateError) throw new Error(`Status setzen: ${updateError.message}`);
+  await ctx.store.setMembersStatus(
+    members.map((m) => m.id),
+    "due",
+    ctxNow(ctx),
+  );
 
   return { created: members.length };
 }
 
-type PaymentRow = {
-  id: string;
-  due_date: string;
-  status: string;
-  member: {
-    id: string;
-    billing_interval: BillingInterval;
-    billing_day: number;
-  } | null;
-};
-
-async function loadPayment(paymentId: string): Promise<PaymentRow> {
-  const { data, error } = await getSupabase()
-    .from("payments")
-    .select("id, due_date, status, member:members(id, billing_interval, billing_day)")
-    .eq("id", paymentId)
-    .single();
-  if (error || !data) throw new Error("Zahlung nicht gefunden.");
-  return data as unknown as PaymentRow;
-}
-
 /**
- * Zahlung als bezahlt markieren: Mitglied wird wieder aktiv und das
- * nächste Fälligkeitsdatum springt +1 bzw. +6 Monate weiter.
+ * Rate als bezahlt markieren: Zähler +1. Ist es die letzte Rate, ist das
+ * Mitglied "completed" – sonst springt die nächste Fälligkeit +1 Monat.
  */
-export async function markPaymentPaid(paymentId: string): Promise<void> {
-  const sb = getSupabase();
-  const payment = await loadPayment(paymentId);
+export async function markPaymentPaid(ctx: BillingContext, paymentId: string): Promise<void> {
+  const payment = await ctx.store.getPayment(paymentId);
+  if (!payment) throw new Error("Payment not found.");
   if (payment.status === "paid") return;
-  if (!payment.member) throw new Error("Mitglied zur Zahlung fehlt.");
+  if (!payment.member) throw new Error("Member for this payment is missing.");
 
-  const now = new Date().toISOString();
-  const { error: payError } = await sb
-    .from("payments")
-    .update({ status: "paid", resolved_at: now })
-    .eq("id", paymentId);
-  if (payError) throw new Error(payError.message);
+  const now = ctxNow(ctx);
+  await ctx.store.updatePayment(paymentId, { status: "paid", resolved_at: now });
 
-  const next = nextDueDate(
-    payment.due_date,
-    payment.member.billing_interval,
-    payment.member.billing_day,
-  );
+  const m = payment.member;
+  const paidCount = m.installments_paid + 1;
+  if (paidCount >= m.installments_total) {
+    await ctx.store.updateMember(m.id, {
+      status: "completed",
+      installments_paid: paidCount,
+      updated_at: now,
+    });
+    return;
+  }
 
-  const { error: memberError } = await sb
-    .from("members")
-    .update({ status: "active", next_due_date: next, updated_at: now })
-    .eq("id", payment.member.id);
-  if (memberError) throw new Error(memberError.message);
+  const next = nextDueDate(payment.due_date, m.billing_interval, m.billing_day);
+  await ctx.store.updateMember(m.id, {
+    status: "active",
+    installments_paid: paidCount,
+    next_due_date: next,
+    updated_at: now,
+  });
 
-  // Falls die Zahlung sehr spät bestätigt wurde und der nächste Termin
-  // schon erreicht ist, sofort wieder als fällig markieren.
-  if (next <= todayISO()) await checkDuePayments();
+  // Sehr spät bestätigt und nächste Rate schon erreicht → sofort wieder fällig
+  if (next <= ctxToday(ctx)) await checkDuePayments(ctx);
 }
 
-/** Zahlung als nicht bezahlt markieren → Mitglied landet in "Nicht bezahlt". */
-export async function markPaymentUnpaid(paymentId: string): Promise<void> {
-  const sb = getSupabase();
-  const payment = await loadPayment(paymentId);
-  if (!payment.member) throw new Error("Mitglied zur Zahlung fehlt.");
+/** Rate als nicht bezahlt markieren → Mitglied landet unter "Nicht bezahlt". */
+export async function markPaymentUnpaid(ctx: BillingContext, paymentId: string): Promise<void> {
+  const payment = await ctx.store.getPayment(paymentId);
+  if (!payment) throw new Error("Payment not found.");
+  if (!payment.member) throw new Error("Member for this payment is missing.");
+  if (payment.status === "paid") throw new Error("Payment is already marked as paid.");
 
-  const now = new Date().toISOString();
-  const { error: payError } = await sb
-    .from("payments")
-    .update({ status: "unpaid", resolved_at: now })
-    .eq("id", paymentId);
-  if (payError) throw new Error(payError.message);
-
-  const { error: memberError } = await sb
-    .from("members")
-    .update({ status: "unpaid", updated_at: now })
-    .eq("id", payment.member.id);
-  if (memberError) throw new Error(memberError.message);
+  const now = ctxNow(ctx);
+  await ctx.store.updatePayment(paymentId, { status: "unpaid", resolved_at: now });
+  await ctx.store.updateMember(payment.member.id, { status: "unpaid", updated_at: now });
 }

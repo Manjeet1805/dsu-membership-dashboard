@@ -1,11 +1,54 @@
 @import "tailwindcss";
 
+/* Dark Mode über Klasse auf <html> (Light ist Standard) */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-:root {
+/*
+ * Light Mode (Standard): Die App ist mit der dunklen Palette gebaut.
+ * Ohne .dark wird die Slate-Skala gespiegelt (Hintergründe hell, Text dunkel)
+ * und die Akzentfarben für Text werden dunkler, damit sie auf Weiß lesbar sind.
+ */
+html:not(.dark) {
+  color-scheme: light;
+  --color-slate-50: oklch(12.9% 0.042 264.695);
+  --color-slate-100: oklch(20.8% 0.042 265.755);
+  --color-slate-200: oklch(27.9% 0.041 260.031);
+  --color-slate-300: oklch(37.2% 0.044 257.287);
+  --color-slate-400: oklch(44.6% 0.043 257.281);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(70.4% 0.04 256.788);
+  --color-slate-700: oklch(86.9% 0.022 252.894);
+  --color-slate-800: oklch(92.9% 0.013 255.508);
+  --color-slate-900: oklch(100% 0 0);
+  --color-slate-950: oklch(96.8% 0.007 247.896);
+
+  --color-teal-200: oklch(43.7% 0.078 188.216);
+  --color-teal-300: oklch(51.1% 0.096 186.391);
+  --color-teal-400: oklch(51.1% 0.096 186.391);
+  --color-teal-500: oklch(60% 0.118 184.704);
+
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-400: oklch(59.6% 0.145 163.225);
+
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(66.6% 0.179 58.318);
+
+  --color-rose-200: oklch(45.5% 0.188 13.697);
+  --color-rose-300: oklch(51.4% 0.222 16.935);
+  --color-rose-400: oklch(58.6% 0.253 17.585);
+
+  --color-violet-200: oklch(43.2% 0.232 292.759);
+  --color-violet-300: oklch(49.1% 0.27 292.581);
+}
+
+html.dark {
   color-scheme: dark;
 }
 
@@ -16,7 +59,8 @@ body {
 /* ── Wiederverwendbare Bausteine ─────────────────────── */
 @layer components {
   .card {
-    @apply rounded-2xl border border-slate-800/80 bg-slate-900/60;
+    @apply rounded-2xl border border-slate-800/80 bg-slate-900/60
+      shadow-[0_1px_3px_rgb(15_23_42/0.06)] dark:shadow-none;
   }
 
   .input {
@@ -54,7 +98,7 @@ body {
   }
 }
 
-input[type="date"]::-webkit-calendar-picker-indicator {
+html.dark input[type="date"]::-webkit-calendar-picker-indicator {
   filter: invert(0.7);
 }
 

@@ -1,14 +1,18 @@
 import "server-only";
 import { getSupabase } from "./supabase";
 import { addDaysISO, todayISO } from "./dates";
-import {
-  INTERVAL_MONTHS,
-  type Member,
-  type PaymentWithMember,
-} from "./types";
+import type { Member, PaymentWithMember } from "./types";
+
+/** Beträge je Währung, z. B. { USD: 1000, EUR: 1700 } */
+export type MoneyByCurrency = Record<string, number>;
+
+function addMoney(acc: MoneyByCurrency, currency: string, amount: number | null) {
+  if (!amount) return;
+  acc[currency] = (acc[currency] ?? 0) + amount;
+}
 
 const PAYMENT_SELECT =
-  "id, member_id, due_date, amount, status, resolved_at, created_at, member:members(id, name, email, phone, billing_interval, status)";
+  "id, member_id, due_date, amount, currency, installment_no, status, resolved_at, created_at, member:members(id, name, email, phone, program, installments_total, status)";
 
 function toNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -29,7 +33,7 @@ export async function getMembers(): Promise<Member[]> {
     .from("members")
     .select("*")
     .order("next_due_date", { ascending: true });
-  if (error) throw new Error(`Mitglieder laden: ${error.message}`);
+  if (error) throw new Error(`Loading members: ${error.message}`);
   return (data as Member[]).map(normalizeMember);
 }
 
@@ -39,7 +43,7 @@ export async function getPendingPayments(): Promise<PaymentWithMember[]> {
     .select(PAYMENT_SELECT)
     .eq("status", "pending")
     .order("due_date", { ascending: true });
-  if (error) throw new Error(`Fällige Zahlungen laden: ${error.message}`);
+  if (error) throw new Error(`Loading due payments: ${error.message}`);
   return (data as unknown as PaymentWithMember[]).map(normalizePayment);
 }
 
@@ -50,7 +54,7 @@ export async function getUnpaidPayments(): Promise<PaymentWithMember[]> {
     .select(PAYMENT_SELECT)
     .eq("status", "unpaid")
     .order("due_date", { ascending: true });
-  if (error) throw new Error(`Offene Zahlungen laden: ${error.message}`);
+  if (error) throw new Error(`Loading unpaid payments: ${error.message}`);
   return (data as unknown as PaymentWithMember[])
     .map(normalizePayment)
     .filter((p) => p.member?.status === "unpaid");
@@ -63,7 +67,7 @@ export async function getPaymentHistory(limit = 200): Promise<PaymentWithMember[
     .neq("status", "pending")
     .order("resolved_at", { ascending: false, nullsFirst: false })
     .limit(limit);
-  if (error) throw new Error(`Historie laden: ${error.message}`);
+  if (error) throw new Error(`Loading history: ${error.message}`);
   return (data as unknown as PaymentWithMember[]).map(normalizePayment);
 }
 
@@ -81,8 +85,10 @@ export interface Overview {
   activeCount: number;
   dueCount: number;
   unpaidCount: number;
-  monthlyRevenue: number;
-  paidThisMonth: number;
+  monthlyRevenue: MoneyByCurrency;
+  paidThisMonth: MoneyByCurrency;
+  outstanding: MoneyByCurrency;
+  completedCount: number;
   upcoming: Member[];
   pending: PaymentWithMember[];
   unpaid: PaymentWithMember[];
@@ -99,20 +105,23 @@ export async function getOverview(): Promise<Overview> {
     getUnpaidPayments(),
     sb
       .from("payments")
-      .select("amount")
+      .select("amount, currency")
       .eq("status", "paid")
       .gte("resolved_at", `${monthStart}T00:00:00Z`),
   ]);
 
   const running = members.filter((m) => m.status === "active" || m.status === "due");
-  const monthlyRevenue = running.reduce(
-    (sum, m) => sum + (m.amount ?? 0) / INTERVAL_MONTHS[m.billing_interval],
-    0,
-  );
-  const paidThisMonth = (paidRes.data ?? []).reduce(
-    (sum, p) => sum + (toNumber(p.amount) ?? 0),
-    0,
-  );
+  // Alle Raten sind monatlich → laufende Mitglieder zahlen je 1 Rate pro Monat
+  const monthlyRevenue: MoneyByCurrency = {};
+  const outstanding: MoneyByCurrency = {};
+  for (const m of members) {
+    if (m.status === "active" || m.status === "due") addMoney(monthlyRevenue, m.currency, m.amount);
+    if (m.status !== "cancelled" && m.status !== "completed" && m.amount) {
+      addMoney(outstanding, m.currency, m.amount * (m.installments_total - m.installments_paid));
+    }
+  }
+  const paidThisMonth: MoneyByCurrency = {};
+  for (const p of paidRes.data ?? []) addMoney(paidThisMonth, p.currency, toNumber(p.amount));
 
   const in14 = addDaysISO(today, 14);
   const upcoming = members
@@ -126,6 +135,8 @@ export async function getOverview(): Promise<Overview> {
     unpaidCount: members.filter((m) => m.status === "unpaid").length,
     monthlyRevenue,
     paidThisMonth,
+    outstanding,
+    completedCount: members.filter((m) => m.status === "completed").length,
     upcoming,
     pending: pending.slice(0, 6),
     unpaid: unpaid.slice(0, 6),

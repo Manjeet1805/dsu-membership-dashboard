@@ -10,7 +10,11 @@ import {
 import { LoaderCircle, Plus, X } from "lucide-react";
 import { saveMemberAction, type FormState } from "@/app/actions";
 import type { Member } from "@/lib/types";
-import { CURRENCY } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/client";
+import { dayOfMonth, formatDate, nextDueDate } from "@/lib/dates";
+import { PROGRAM_IDS, PROGRAMS, programTotal, type ProgramId } from "@/lib/programs";
+import { InstallmentProgress, ProgramBadge } from "./ui";
 
 const BUDGET_OPTIONS = ["$300", "$500-$1000", "$1000-$2500", "$2500+"];
 
@@ -49,6 +53,14 @@ function MemberForm({
   );
   const e = state.errors ?? {};
   const editing = Boolean(member);
+  const { t, locale } = useI18n();
+  const [program, setProgram] = useState<ProgramId>(member?.program ?? "platinum");
+  const [startDate, setStartDate] = useState(today);
+  const plan = PROGRAMS[program];
+  const money = (v: number) => formatMoney(v, locale, plan.currency);
+  const firstDue = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+    ? nextDueDate(startDate, "monthly", dayOfMonth(startDate))
+    : null;
 
   useEffect(() => {
     if (state.ok) onDone();
@@ -59,16 +71,16 @@ function MemberForm({
       {member && <input type="hidden" name="id" value={member.id} />}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name *" error={e.name} className="sm:col-span-2">
+        <Field label={t.form.name} error={e.name} className="sm:col-span-2">
           <input name="name" defaultValue={member?.name} className="input" placeholder="Max Mustermann" required />
         </Field>
-        <Field label="E-Mail *" error={e.email}>
+        <Field label={t.form.email} error={e.email}>
           <input name="email" type="email" defaultValue={member?.email} className="input" placeholder="max@mail.com" required />
         </Field>
-        <Field label="Telefon / WhatsApp" error={e.phone}>
+        <Field label={t.form.phone} error={e.phone}>
           <input name="phone" type="tel" defaultValue={member?.phone ?? ""} className="input" placeholder="+49 …" />
         </Field>
-        <Field label="Budget" error={e.budget}>
+        <Field label={t.form.budget} error={e.budget} className="sm:col-span-2">
           <input name="budget" list="budget-options" defaultValue={member?.budget ?? ""} className="input" placeholder="$1000-$2500" />
           <datalist id="budget-options">
             {BUDGET_OPTIONS.map((b) => (
@@ -76,60 +88,117 @@ function MemberForm({
             ))}
           </datalist>
         </Field>
-        <Field label={`Betrag pro Zahlung (${CURRENCY})`} error={e.amount}>
-          <input
-            name="amount"
-            inputMode="decimal"
-            defaultValue={member?.amount ?? ""}
-            className="input"
-            placeholder="z. B. 497"
-          />
-        </Field>
       </div>
 
-      <fieldset>
-        <legend className="label">Zahlungsrhythmus *</legend>
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { value: "monthly", title: "Monatlich", sub: "alle 1 Monat" },
-            { value: "semiannual", title: "Halbjährlich", sub: "alle 6 Monate" },
-          ].map((o) => (
-            <label key={o.value} className="cursor-pointer">
-              <input
-                type="radio"
-                name="billing_interval"
-                value={o.value}
-                defaultChecked={(member?.billing_interval ?? "monthly") === o.value}
-                className="peer sr-only"
+      {editing && member ? (
+        <>
+          <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="label mb-0">{t.form.planTitle}</span>
+              <ProgramBadge program={member.program} />
+            </div>
+            <p className="mt-2 text-sm text-slate-200">
+              {t.form.planLine(
+                member.installments_total,
+                formatMoney(member.amount, locale, member.currency),
+              )}
+            </p>
+            <div className="mt-3">
+              <InstallmentProgress
+                paid={member.installments_paid}
+                total={member.installments_total}
+                label={t.members.progress(member.installments_paid, member.installments_total)}
               />
-              <span className="block rounded-xl border border-slate-700 bg-slate-950/60 px-4 py-3 transition peer-checked:border-teal-400/70 peer-checked:bg-teal-500/10 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-400/30">
-                <span className="block text-sm font-medium text-slate-100">{o.title}</span>
-                <span className="block text-xs text-slate-500">{o.sub}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {e.billing_interval && <p className="mt-1 text-xs text-rose-400">{e.billing_interval}</p>}
-      </fieldset>
-
-      {editing ? (
-        <Field label="Nächste Fälligkeit *" error={e.next_due_date}>
-          <input name="next_due_date" type="date" defaultValue={member?.next_due_date} className="input" required />
-        </Field>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">{t.form.planLocked}</p>
+          </div>
+          {member.status !== "completed" && (
+            <Field label={t.form.nextDue} error={e.next_due_date}>
+              <input name="next_due_date" type="date" defaultValue={member.next_due_date} className="input" required />
+            </Field>
+          )}
+          {member.status === "completed" && (
+            <input type="hidden" name="next_due_date" value={member.next_due_date} />
+          )}
+        </>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-          <Field label="Startdatum / Kaufdatum *" error={e.start_date}>
-            <input name="start_date" type="date" defaultValue={today} className="input" required />
+        <>
+          <fieldset>
+            <legend className="label">{t.form.program}</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {PROGRAM_IDS.map((id) => {
+                const p = PROGRAMS[id];
+                return (
+                  <label key={id} className="cursor-pointer">
+                    <input
+                      type="radio"
+                      name="program"
+                      value={id}
+                      checked={program === id}
+                      onChange={() => setProgram(id)}
+                      className="peer sr-only"
+                    />
+                    <span
+                      className={`block rounded-xl border bg-slate-950/60 px-4 py-3 transition peer-focus-visible:ring-2 peer-focus-visible:ring-teal-400/30 ${
+                        program === id
+                          ? id === "gold"
+                            ? "border-amber-300/60 bg-amber-400/10"
+                            : "border-slate-200/50 bg-slate-200/5"
+                          : "border-slate-700 hover:border-slate-600"
+                      }`}
+                    >
+                      <span className="block text-sm font-semibold text-slate-100">{p.name}</span>
+                      <span className="block text-xs text-slate-400">
+                        {formatMoney(programTotal(p), locale, p.currency)}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {e.program && <p className="mt-1 text-xs text-rose-400">{e.program}</p>}
+          </fieldset>
+
+          <Field label={t.form.startDate} error={e.start_date}>
+            <input
+              name="start_date"
+              type="date"
+              value={startDate}
+              onChange={(ev) => setStartDate(ev.target.value)}
+              className="input"
+              required
+            />
+            <span className="mt-1 block text-xs text-slate-500">{t.form.startHint}</span>
           </Field>
-          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-700 bg-slate-950/60 px-4 py-2.5 text-sm text-slate-300">
-            <input type="checkbox" name="first_paid" defaultChecked className="h-4 w-4 accent-teal-400" />
-            Erste Zahlung schon erhalten
-          </label>
-        </div>
+
+          {/* Ratenplan – nur Anzeige, kommt fest aus dem Programm */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+            <span className="label">{t.form.planTitle}</span>
+            <dl className="grid grid-cols-3 gap-3 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">{t.members.colProgress}</dt>
+                <dd className="mt-0.5 font-medium text-slate-100">
+                  {plan.installments} × {money(plan.installmentAmount)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">{t.form.planTotal}</dt>
+                <dd className="mt-0.5 font-medium text-slate-100">{money(programTotal(plan))}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">{t.form.firstDue}</dt>
+                <dd className="mt-0.5 font-medium tabular-nums text-slate-100">
+                  {firstDue ? formatDate(firstDue, locale) : "–"}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-xs text-slate-500">{t.form.planLocked}</p>
+          </div>
+        </>
       )}
 
-      <Field label="Notizen" error={e.notes}>
-        <textarea name="notes" rows={3} defaultValue={member?.notes ?? ""} className="input resize-none" placeholder="z. B. gekauft über CopeCart, Closer: Logan" />
+      <Field label={t.form.notes} error={e.notes}>
+        <textarea name="notes" rows={3} defaultValue={member?.notes ?? ""} className="input resize-none" placeholder={t.form.notesPlaceholder} />
       </Field>
 
       {state.message && !state.ok && (
@@ -140,11 +209,11 @@ function MemberForm({
 
       <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-5 sm:flex-row sm:justify-end">
         <button type="button" onClick={onDone} className="btn btn-secondary">
-          Abbrechen
+          {t.common.cancel}
         </button>
         <button type="submit" disabled={pending} className="btn btn-primary">
           {pending && <LoaderCircle className="h-4 w-4 animate-spin" />}
-          {editing ? "Änderungen speichern" : "Mitglied anlegen"}
+          {editing ? t.form.save : t.form.create}
         </button>
       </div>
     </form>
@@ -162,6 +231,7 @@ export function MemberDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
@@ -177,20 +247,18 @@ export function MemberDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true">
-      <button type="button" aria-label="Schließen" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <button type="button" aria-label={t.common.close} className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="animate-dialog-in relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:max-w-xl sm:rounded-3xl sm:p-7">
         <div className="mb-6 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-white">
-              {member ? "Mitglied bearbeiten" : "Neues Mitglied"}
+            <h2 className="text-lg font-semibold text-slate-50">
+              {member ? t.form.editTitle : t.form.newTitle}
             </h2>
             <p className="mt-0.5 text-sm text-slate-400">
-              {member
-                ? "Daten und nächste Fälligkeit anpassen."
-                : "Nach dem Kauf eintragen – die Fälligkeiten werden automatisch berechnet."}
+              {member ? t.form.editSubtitle : t.form.newSubtitle}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800" aria-label="Schließen">
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800" aria-label={t.common.close}>
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -200,14 +268,15 @@ export function MemberDialog({
   );
 }
 
-export function AddMemberButton({ today, label = "Mitglied anlegen" }: { today: string; label?: string }) {
+export function AddMemberButton({ today }: { today: string }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="btn btn-primary">
         <Plus className="h-4 w-4" />
-        {label}
+        {t.members.add}
       </button>
       <MemberDialog open={open} today={today} onClose={close} />
     </>

@@ -14,26 +14,30 @@ import {
   X,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions";
+import { useI18n } from "@/lib/i18n/client";
+import { LanguageSwitcher } from "./language-switcher";
+import { ThemeToggle } from "./theme-toggle";
 
 type Counts = { due: number; unpaid: number };
 
 const NAV = [
-  { href: "/", label: "Übersicht", icon: LayoutDashboard },
-  { href: "/mitglieder", label: "Mitglieder", icon: Users },
-  { href: "/faellig", label: "Fällige Zahlungen", icon: BellRing, count: "due" },
-  { href: "/nicht-bezahlt", label: "Nicht bezahlt", icon: TriangleAlert, count: "unpaid" },
-  { href: "/historie", label: "Zahlungshistorie", icon: History },
+  { href: "/", key: "overview", icon: LayoutDashboard },
+  { href: "/members", key: "members", icon: Users },
+  { href: "/due", key: "due", icon: BellRing, count: "due" },
+  { href: "/unpaid", key: "unpaid", icon: TriangleAlert, count: "unpaid" },
+  { href: "/history", key: "history", icon: History },
 ] as const;
 
 function Brand() {
+  const { t } = useI18n();
   return (
     <div className="flex items-center gap-3">
       <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500/15 font-bold text-teal-300 ring-1 ring-teal-400/30">
         D
       </div>
       <div className="leading-tight">
-        <p className="text-sm font-semibold text-white">DSU Membership</p>
-        <p className="text-xs text-slate-500">Payment Tracking</p>
+        <p className="text-sm font-semibold text-slate-50">{t.brand.name}</p>
+        <p className="text-xs text-slate-500">{t.brand.tagline}</p>
       </div>
     </div>
   );
@@ -41,6 +45,7 @@ function Brand() {
 
 function NavLinks({ counts, onNavigate }: { counts: Counts; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const { t } = useI18n();
 
   return (
     <nav className="flex flex-col gap-1">
@@ -61,7 +66,7 @@ function NavLinks({ counts, onNavigate }: { counts: Counts; onNavigate?: () => v
             }`}
           >
             <Icon className={`h-4 w-4 ${active ? "text-teal-300" : "text-slate-500 group-hover:text-slate-300"}`} />
-            <span className="flex-1">{item.label}</span>
+            <span className="flex-1">{t.nav[item.key]}</span>
             {count > 0 && (
               <span
                 className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums ${
@@ -79,6 +84,7 @@ function NavLinks({ counts, onNavigate }: { counts: Counts; onNavigate?: () => v
 }
 
 function LogoutButton() {
+  const { t } = useI18n();
   return (
     <form action={logoutAction}>
       <button
@@ -86,7 +92,7 @@ function LogoutButton() {
         className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-slate-800/70 hover:text-slate-200"
       >
         <LogOut className="h-4 w-4" />
-        Abmelden
+        {t.nav.logout}
       </button>
     </form>
   );
@@ -94,6 +100,7 @@ function LogoutButton() {
 
 export function Sidebar({ counts }: { counts: Counts }) {
   const [open, setOpen] = useState(false);
+  const { t } = useI18n();
   const totalAlerts = counts.due + counts.unpaid;
 
   // Body-Scroll sperren, solange das Mobile-Menü offen ist
@@ -120,17 +127,21 @@ export function Sidebar({ counts }: { counts: Counts }) {
       {/* Mobile Top-Bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/85 px-4 py-3 backdrop-blur lg:hidden">
         <Brand />
+        <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <LanguageSwitcher compact />
         <button
           type="button"
           onClick={() => setOpen(true)}
           className="relative rounded-xl p-2 text-slate-300 hover:bg-slate-800"
-          aria-label="Menü öffnen"
+          aria-label={t.nav.openMenu}
         >
           <Menu className="h-5 w-5" />
           {totalAlerts > 0 && (
             <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-slate-950" />
           )}
         </button>
+        </div>
       </header>
 
       {/* Mobile Drawer */}
@@ -138,7 +149,7 @@ export function Sidebar({ counts }: { counts: Counts }) {
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true">
           <button
             type="button"
-            aria-label="Menü schließen"
+            aria-label={t.nav.closeMenu}
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setOpen(false)}
           />
@@ -149,7 +160,7 @@ export function Sidebar({ counts }: { counts: Counts }) {
                 type="button"
                 onClick={() => setOpen(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800"
-                aria-label="Menü schließen"
+                aria-label={t.nav.closeMenu}
               >
                 <X className="h-5 w-5" />
               </button>

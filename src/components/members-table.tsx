@@ -3,69 +3,85 @@
 import { useCallback, useMemo, useState } from "react";
 import { Ban, Mail, Pencil, Phone, RotateCcw, Search, Trash2, Users } from "lucide-react";
 import type { Member, MemberStatus } from "@/lib/types";
-import { STATUS_LABEL } from "@/lib/types";
 import { formatDate, relativeDays } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/client";
+import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import { deleteMemberAction, setMemberCancelledAction } from "@/app/actions";
-import { IntervalBadge, StatusBadge } from "./ui";
+import { InstallmentProgress, ProgramBadge, StatusBadge } from "./ui";
 import { ConfirmButton } from "./action-buttons";
 import { MemberDialog } from "./member-form-dialog";
 
 type Filter = "all" | MemberStatus;
 
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "Alle" },
-  { value: "active", label: STATUS_LABEL.active },
-  { value: "due", label: "Fällig" },
-  { value: "unpaid", label: STATUS_LABEL.unpaid },
-  { value: "cancelled", label: STATUS_LABEL.cancelled },
-];
+function filters(t: Dictionary): { value: Filter; label: string }[] {
+  return [
+    { value: "all", label: t.members.filterAll },
+    { value: "active", label: t.memberStatus.active },
+    { value: "due", label: t.members.filterDue },
+    { value: "unpaid", label: t.memberStatus.unpaid },
+    { value: "completed", label: t.members.filterCompleted },
+    { value: "cancelled", label: t.memberStatus.cancelled },
+  ];
+}
 
-function DueText({ member, today }: { member: Member; today: string }) {
-  if (member.status === "cancelled") return <span className="text-slate-500">–</span>;
+function DueText({
+  member,
+  today,
+  t,
+  locale,
+}: {
+  member: Member;
+  today: string;
+  t: Dictionary;
+  locale: Locale;
+}) {
+  if (member.status === "cancelled" || member.status === "completed")
+    return <span className="text-slate-500">–</span>;
   const overdue = member.next_due_date <= today;
   return (
     <div>
-      <p className="text-slate-200 tabular-nums">{formatDate(member.next_due_date)}</p>
+      <p className="text-slate-200 tabular-nums">{formatDate(member.next_due_date, locale)}</p>
       <p className={`text-xs ${overdue ? "text-amber-400" : "text-slate-500"}`}>
-        {relativeDays(member.next_due_date, today)}
+        {relativeDays(member.next_due_date, today, t)}
       </p>
     </div>
   );
 }
 
 function RowActions({ member, onEdit }: { member: Member; onEdit: () => void }) {
+  const { t } = useI18n();
   const cancelled = member.status === "cancelled";
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      <button type="button" onClick={onEdit} className="btn btn-sm btn-ghost" title="Bearbeiten">
+      <button type="button" onClick={onEdit} className="btn btn-sm btn-ghost" title={t.members.edit}>
         <Pencil className="h-3.5 w-3.5" />
-        <span className="lg:sr-only">Bearbeiten</span>
+        <span className="lg:sr-only">{t.members.edit}</span>
       </button>
       {cancelled ? (
         <ConfirmButton
           onConfirm={() => setMemberCancelledAction(member.id, false)}
-          confirmLabel="Reaktivieren"
+          confirmLabel={t.members.confirmReactivate}
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span className="lg:sr-only">Reaktivieren</span>
+          <span className="lg:sr-only">{t.members.reactivate}</span>
         </ConfirmButton>
       ) : (
         <ConfirmButton
           onConfirm={() => setMemberCancelledAction(member.id, true)}
-          confirmLabel="Kündigen"
+          confirmLabel={t.members.confirmCancel}
         >
           <Ban className="h-3.5 w-3.5" />
-          <span className="lg:sr-only">Kündigen</span>
+          <span className="lg:sr-only">{t.members.cancelMembership}</span>
         </ConfirmButton>
       )}
       <ConfirmButton
         onConfirm={() => deleteMemberAction(member.id)}
-        confirmLabel="Endgültig löschen"
+        confirmLabel={t.members.confirmDelete}
         className="btn btn-sm btn-ghost hover:text-rose-300!"
       >
         <Trash2 className="h-3.5 w-3.5" />
-        <span className="lg:sr-only">Löschen</span>
+        <span className="lg:sr-only">{t.members.delete}</span>
       </ConfirmButton>
     </div>
   );
@@ -75,6 +91,7 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<Member | null>(null);
+  const { t, locale } = useI18n();
   const close = useCallback(() => setEditing(null), []);
 
   const counts = useMemo(() => {
@@ -104,11 +121,11 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="input pl-9"
-            placeholder="Name, E-Mail, Notiz suchen …"
+            placeholder={t.members.search}
           />
         </div>
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0 md:pb-0">
-          {FILTERS.map((f) => (
+          {filters(t).map((f) => (
             <button
               key={f.value}
               type="button"
@@ -130,7 +147,7 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
         <div className="card flex flex-col items-center px-6 py-14 text-center">
           <Users className="mb-3 h-6 w-6 text-slate-500" />
           <p className="text-sm text-slate-400">
-            {members.length === 0 ? "Noch keine Mitglieder eingetragen." : "Keine Treffer für diese Auswahl."}
+            {members.length === 0 ? t.members.empty : t.members.noResults}
           </p>
         </div>
       ) : (
@@ -140,12 +157,12 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-5 py-3 font-medium">Mitglied</th>
-                  <th className="px-3 py-3 font-medium">Budget</th>
-                  <th className="px-3 py-3 font-medium">Rhythmus</th>
-                  <th className="px-3 py-3 font-medium text-right">Betrag</th>
-                  <th className="px-3 py-3 font-medium">Nächste Zahlung</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
+                  <th className="px-5 py-3 font-medium">{t.members.colMember}</th>
+                  <th className="px-3 py-3 font-medium">{t.members.colInterval}</th>
+                  <th className="px-3 py-3 font-medium">{t.members.colProgress}</th>
+                  <th className="px-3 py-3 font-medium text-right">{t.members.colAmount}</th>
+                  <th className="px-3 py-3 font-medium">{t.members.colNext}</th>
+                  <th className="px-3 py-3 font-medium">{t.members.colStatus}</th>
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
@@ -156,11 +173,17 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
                       <p className="font-medium text-slate-100">{m.name}</p>
                       <p className="text-xs text-slate-500">{m.email}</p>
                     </td>
-                    <td className="px-3 py-3.5 text-slate-300">{m.budget ?? "–"}</td>
-                    <td className="px-3 py-3.5"><IntervalBadge interval={m.billing_interval} /></td>
-                    <td className="px-3 py-3.5 text-right tabular-nums text-slate-200">{formatMoney(m.amount)}</td>
-                    <td className="px-3 py-3.5"><DueText member={m} today={today} /></td>
-                    <td className="px-3 py-3.5"><StatusBadge status={m.status} /></td>
+                    <td className="px-3 py-3.5"><ProgramBadge program={m.program} /></td>
+                    <td className="px-3 py-3.5">
+                      <InstallmentProgress
+                        paid={m.installments_paid}
+                        total={m.installments_total}
+                        label={t.members.progress(m.installments_paid, m.installments_total)}
+                      />
+                    </td>
+                    <td className="px-3 py-3.5 text-right tabular-nums text-slate-200">{formatMoney(m.amount, locale, m.currency)}</td>
+                    <td className="px-3 py-3.5"><DueText member={m} today={today} t={t} locale={locale} /></td>
+                    <td className="px-3 py-3.5"><StatusBadge status={m.status} t={t} /></td>
                     <td className="px-5 py-3.5"><RowActions member={m} onEdit={() => setEditing(m)} /></td>
                   </tr>
                 ))}
@@ -184,24 +207,30 @@ export function MembersTable({ members, today }: { members: Member[]; today: str
                       </p>
                     )}
                   </div>
-                  <StatusBadge status={m.status} />
+                  <StatusBadge status={m.status} t={t} />
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                   <div>
-                    <dt className="text-xs text-slate-500">Rhythmus</dt>
-                    <dd className="mt-1"><IntervalBadge interval={m.billing_interval} /></dd>
+                    <dt className="text-xs text-slate-500">{t.members.labelInterval}</dt>
+                    <dd className="mt-1"><ProgramBadge program={m.program} /></dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Betrag</dt>
-                    <dd className="mt-1 tabular-nums text-slate-200">{formatMoney(m.amount)}</dd>
+                    <dt className="text-xs text-slate-500">{t.members.labelAmount}</dt>
+                    <dd className="mt-1 tabular-nums text-slate-200">{formatMoney(m.amount, locale, m.currency)}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Nächste Zahlung</dt>
-                    <dd className="mt-1"><DueText member={m} today={today} /></dd>
+                    <dt className="text-xs text-slate-500">{t.members.labelNext}</dt>
+                    <dd className="mt-1"><DueText member={m} today={today} t={t} locale={locale} /></dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Budget</dt>
-                    <dd className="mt-1 text-slate-300">{m.budget ?? "–"}</dd>
+                    <dt className="text-xs text-slate-500">{t.members.colProgress}</dt>
+                    <dd className="mt-1">
+                      <InstallmentProgress
+                        paid={m.installments_paid}
+                        total={m.installments_total}
+                        label={t.members.progress(m.installments_paid, m.installments_total)}
+                      />
+                    </dd>
                   </div>
                 </dl>
                 {m.notes && <p className="mt-3 rounded-lg bg-slate-950/60 px-3 py-2 text-xs text-slate-400">{m.notes}</p>}

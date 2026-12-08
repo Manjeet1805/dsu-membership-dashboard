@@ -8,6 +8,7 @@ import {
   SESSION_COOKIE,
   SESSION_MAX_AGE,
 } from "@/lib/session-token";
+import { getI18n } from "@/lib/i18n/server";
 
 export type LoginState = { error?: string };
 
@@ -21,16 +22,17 @@ export async function loginAction(
   _prev: LoginState,
   fd: FormData,
 ): Promise<LoginState> {
+  const { t } = await getI18n();
   const expected = process.env.DASHBOARD_PASSWORD;
   if (!expected) {
-    return { error: "DASHBOARD_PASSWORD ist nicht gesetzt." };
+    return { error: t.login.notConfigured };
   }
 
   const password = fd.get("password");
   if (typeof password !== "string" || !safeEqual(password, expected)) {
     // kleine Bremse gegen Durchprobieren
     await new Promise((r) => setTimeout(r, 800));
-    return { error: "Falsches Passwort." };
+    return { error: t.login.wrong };
   }
 
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(), {

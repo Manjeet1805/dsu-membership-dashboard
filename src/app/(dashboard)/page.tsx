@@ -10,44 +10,45 @@ import {
 } from "lucide-react";
 import { getOverview } from "@/lib/data";
 import { requireSession } from "@/lib/session";
-import { formatDate, relativeDays } from "@/lib/dates";
-import { formatMoney } from "@/lib/format";
-import { IntervalBadge, PageHeader, SectionCard, StatCard } from "@/components/ui";
+import { getI18n } from "@/lib/i18n/server";
+import { daysBetween, formatDate, relativeDays } from "@/lib/dates";
+import { formatMoney, formatMoneyMulti } from "@/lib/format";
+import { PageHeader, ProgramBadge, SectionCard, StatCard } from "@/components/ui";
 import { AddMemberButton } from "@/components/member-form-dialog";
 import { PaymentDecision } from "@/components/action-buttons";
 
 export default async function OverviewPage() {
   await requireSession();
-  const o = await getOverview();
+  const [o, { t, locale }] = await Promise.all([getOverview(), getI18n()]);
 
   return (
     <>
       <PageHeader
-        title="Übersicht"
-        description={`Stand ${formatDate(o.today)} – wer hat gezahlt, wer ist fällig, wer nicht.`}
+        title={t.overview.title}
+        description={t.overview.description(formatDate(o.today, locale))}
         actions={<AddMemberButton today={o.today} />}
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Aktive Mitglieder" value={o.activeCount} icon={UserCheck} tone="teal" />
+        <StatCard label={t.overview.activeMembers} value={o.activeCount} icon={UserCheck} tone="teal" />
         <StatCard
-          label="Fällige Zahlungen"
+          label={t.overview.duePayments}
           value={o.dueCount}
-          hint="warten auf Bestätigung"
+          hint={t.overview.dueHint}
           icon={BellRing}
           tone="amber"
         />
         <StatCard
-          label="Nicht bezahlt"
+          label={t.overview.unpaid}
           value={o.unpaidCount}
-          hint="Zahlung ausgeblieben"
+          hint={t.overview.unpaidHint}
           icon={TriangleAlert}
           tone="rose"
         />
         <StatCard
-          label="Umsatz / Monat"
-          value={formatMoney(Math.round(o.monthlyRevenue))}
-          hint={`${formatMoney(o.paidThisMonth)} diesen Monat bestätigt`}
+          label={t.overview.revenue}
+          value={<span className="text-2xl">{formatMoneyMulti(o.monthlyRevenue, locale)}</span>}
+          hint={t.overview.revenueHint(formatMoneyMulti(o.paidThisMonth, locale))}
           icon={TrendingUp}
           tone="emerald"
         />
@@ -55,25 +56,25 @@ export default async function OverviewPage() {
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <SectionCard
-          title="Jetzt fällig"
+          title={t.overview.dueNow}
           action={
-            <Link href="/faellig" className="flex items-center gap-1 text-xs text-teal-300 hover:text-teal-200">
-              Alle ansehen <ChevronRight className="h-3.5 w-3.5" />
+            <Link href="/due" className="flex items-center gap-1 text-xs text-teal-300 hover:text-teal-200">
+              {t.common.viewAll} <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           }
         >
           {o.pending.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">
-              Keine offenen Zahlungen – alles erledigt. ✓
+              {t.overview.noneDue}
             </p>
           ) : (
             <ul className="divide-y divide-slate-800/70">
               {o.pending.map((p) => (
                 <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-100">{p.member?.name ?? "Unbekannt"}</p>
+                    <p className="truncate font-medium text-slate-100">{p.member?.name ?? t.common.unknown}</p>
                     <p className="text-xs text-slate-500">
-                      {formatMoney(p.amount)} · fällig {relativeDays(p.due_date, o.today)}
+                      {formatMoney(p.amount, locale, p.currency)} · {t.overview.dueRel(relativeDays(p.due_date, o.today, t))}
                     </p>
                   </div>
                   <PaymentDecision paymentId={p.id} />
@@ -84,12 +85,12 @@ export default async function OverviewPage() {
         </SectionCard>
 
         <SectionCard
-          title="Nächste 14 Tage"
+          title={t.overview.next14}
           action={<CalendarClock className="h-4 w-4 text-slate-500" />}
         >
           {o.upcoming.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">
-              In den nächsten 14 Tagen ist keine Zahlung geplant.
+              {t.overview.noneUpcoming}
             </p>
           ) : (
             <ul className="divide-y divide-slate-800/70">
@@ -97,11 +98,11 @@ export default async function OverviewPage() {
                 <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0">
                     <p className="truncate font-medium text-slate-100">{m.name}</p>
-                    <div className="mt-1"><IntervalBadge interval={m.billing_interval} /></div>
+                    <div className="mt-1"><ProgramBadge program={m.program} /></div>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm tabular-nums text-slate-200">{formatDate(m.next_due_date)}</p>
-                    <p className="text-xs text-slate-500">{relativeDays(m.next_due_date, o.today)}</p>
+                    <p className="text-sm tabular-nums text-slate-200">{formatDate(m.next_due_date, locale)}</p>
+                    <p className="text-xs text-slate-500">{relativeDays(m.next_due_date, o.today, t)}</p>
                   </div>
                 </li>
               ))}
@@ -113,10 +114,10 @@ export default async function OverviewPage() {
       {o.unpaid.length > 0 && (
         <div className="mt-6">
           <SectionCard
-            title="Zahlung ausgeblieben"
+            title={t.overview.missed}
             action={
-              <Link href="/nicht-bezahlt" className="flex items-center gap-1 text-xs text-rose-300 hover:text-rose-200">
-                Alle ansehen <ChevronRight className="h-3.5 w-3.5" />
+              <Link href="/unpaid" className="flex items-center gap-1 text-xs text-rose-300 hover:text-rose-200">
+                {t.common.viewAll} <ChevronRight className="h-3.5 w-3.5" />
               </Link>
             }
           >
@@ -131,8 +132,8 @@ export default async function OverviewPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm tabular-nums text-slate-200">{formatMoney(p.amount)}</p>
-                    <p className="text-xs text-rose-400">{relativeDays(p.due_date, o.today)} offen</p>
+                    <p className="text-sm tabular-nums text-slate-200">{formatMoney(p.amount, locale, p.currency)}</p>
+                    <p className="text-xs text-rose-400">{t.overview.daysOverdue(Math.max(daysBetween(p.due_date, o.today), 0))}</p>
                   </div>
                 </li>
               ))}

@@ -1,4 +1,5 @@
 import { checkDuePayments } from "@/lib/billing";
+import { supabaseBillingStore } from "@/lib/billing-store.supabase";
 
 /**
  * Wird von Vercel Cron täglich aufgerufen (siehe vercel.json).
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await checkDuePayments();
+    const result = await checkDuePayments({ store: supabaseBillingStore });
     return Response.json({ ok: true, ...result });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Unbekannter Fehler";

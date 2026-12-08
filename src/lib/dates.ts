@@ -7,6 +7,7 @@ import {
   setDate,
 } from "date-fns";
 import { INTERVAL_MONTHS, type BillingInterval } from "./types";
+import type { Dictionary, Locale } from "./i18n/dictionaries";
 
 /** Zeitzone, in der "heute" berechnet wird (Fälligkeiten). */
 export const APP_TIMEZONE = process.env.APP_TIMEZONE || "Europe/Berlin";
@@ -50,17 +51,17 @@ export function nextDueDate(
   return toISODate(setDate(shifted, day));
 }
 
-export function formatDate(iso: string | null | undefined): string {
+export function formatDate(iso: string | null | undefined, locale: Locale): string {
   if (!iso) return "–";
-  return format(parseISO(iso), "dd.MM.yyyy");
+  return format(parseISO(iso), locale === "de" ? "dd.MM.yyyy" : "MMM d, yyyy");
 }
 
-export function formatDateTime(iso: string | null | undefined): string {
+export function formatDateTime(iso: string | null | undefined, locale: Locale): string {
   if (!iso) return "–";
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-US", {
     timeZone: APP_TIMEZONE,
     day: "2-digit",
-    month: "2-digit",
+    month: locale === "de" ? "2-digit" : "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
@@ -71,12 +72,16 @@ export function daysBetween(fromISO: string, toISO: string): number {
   return differenceInCalendarDays(parseISO(toISO), parseISO(fromISO));
 }
 
-/** "heute", "morgen", "in 5 Tagen", "seit 3 Tagen" */
-export function relativeDays(targetISO: string, todayIso: string): string {
+/** "today", "in 5 days", "3 days ago" – in der gewählten Sprache */
+export function relativeDays(
+  targetISO: string,
+  todayIso: string,
+  t: Dictionary,
+): string {
   const n = daysBetween(todayIso, targetISO);
-  if (n === 0) return "heute";
-  if (n === 1) return "morgen";
-  if (n === -1) return "seit gestern";
-  if (n > 1) return `in ${n} Tagen`;
-  return `seit ${-n} Tagen`;
+  if (n === 0) return t.relative.today;
+  if (n === 1) return t.relative.tomorrow;
+  if (n === -1) return t.relative.yesterday;
+  if (n > 1) return t.relative.inDays(n);
+  return t.relative.daysAgo(-n);
 }

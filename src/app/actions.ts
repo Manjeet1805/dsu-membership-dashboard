@@ -9,10 +9,16 @@ import { SESSION_COOKIE } from "@/lib/session-token";
 import { getSupabase } from "@/lib/supabase";
 import {
   checkDuePayments,
+  createMember,
   markPaymentPaid,
   markPaymentUnpaid,
+  type BillingContext,
 } from "@/lib/billing";
-import { dayOfMonth, nextDueDate, todayISO } from "@/lib/dates";
+import { supabaseBillingStore } from "@/lib/billing-store.supabase";
+import { dayOfMonth, formatDate, todayISO } from "@/lib/dates";
+import { getI18n } from "@/lib/i18n/server";
+import { PROGRAM_IDS, type ProgramId } from "@/lib/programs";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 
 export type FormState = {
   ok: boolean;
@@ -23,55 +29,42 @@ export type FormState = {
 
 export type ActionResult = { ok: boolean; message?: string };
 
+const billing: BillingContext = { store: supabaseBillingStore };
+
 function refreshAll() {
   revalidatePath("/", "layout");
 }
 
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein gültiges Datum wählen.");
+function buildSchemas(t: Dictionary) {
+  const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, t.validation.dateInvalid);
 
-const optionalText = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? null : v));
-
-const memberBase = z.object({
-  name: z.string().trim().min(1, "Name fehlt."),
-  email: z
+  const optionalText = z
     .string()
     .trim()
-    .toLowerCase()
-    .pipe(z.email("Bitte eine gültige E-Mail eingeben.")),
-  phone: optionalText,
-  budget: optionalText,
-  amount: z
-    .string()
-    .trim()
-    .transform((v, ctx) => {
-      if (v === "") return null;
-      const n = Number(v.replace(",", "."));
-      if (!Number.isFinite(n) || n < 0) {
-        ctx.addIssue({ code: "custom", message: "Ungültiger Betrag." });
-        return z.NEVER;
-      }
-      return Math.round(n * 100) / 100;
+    .transform((v) => (v === "" ? null : v));
+
+  const memberBase = z.object({
+    name: z.string().trim().min(1, t.validation.nameMissing),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.email(t.validation.emailInvalid)),
+    phone: optionalText,
+    budget: optionalText,
+    notes: optionalText,
+  });
+
+  return {
+    createSchema: memberBase.extend({
+      program: z.enum(PROGRAM_IDS as [ProgramId, ...ProgramId[]], {
+        error: t.validation.programMissing,
+      }),
+      start_date: isoDate,
     }),
-  billing_interval: z.enum(["monthly", "semiannual"], {
-    error: "Bitte Zahlungsrhythmus wählen.",
-  }),
-  notes: optionalText,
-});
-
-const createSchema = memberBase.extend({
-  start_date: isoDate,
-  first_paid: z.boolean(),
-});
-
-const updateSchema = memberBase.extend({
-  id: z.uuid(),
-  next_due_date: isoDate,
-});
+    updateSchema: memberBase.extend({ id: z.uuid(), next_due_date: isoDate }),
+  };
+}
 
 function str(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -92,6 +85,8 @@ export async function saveMemberAction(
   fd: FormData,
 ): Promise<FormState> {
   await requireSession();
+  const { t } = await getI18n();
+  const { createSchema, updateSchema } = buildSchemas(t);
   const sb = getSupabase();
   const id = str(fd, "id");
   const common = {
@@ -99,8 +94,6 @@ export async function saveMemberAction(
     email: str(fd, "email"),
     phone: str(fd, "phone"),
     budget: str(fd, "budget"),
-    amount: str(fd, "amount"),
-    billing_interval: str(fd, "billing_interval"),
     notes: str(fd, "notes"),
   };
 
@@ -127,47 +120,20 @@ export async function saveMemberAction(
     } else {
       const parsed = createSchema.safeParse({
         ...common,
+        program: str(fd, "program"),
         start_date: str(fd, "start_date"),
-        first_paid: fd.get("first_paid") === "on",
       });
       if (!parsed.success) {
         return { ok: false, errors: fieldErrors(parsed.error) };
       }
-      const { first_paid, ...values } = parsed.data;
-      const billingDay = dayOfMonth(values.start_date);
-      const next = first_paid
-        ? nextDueDate(values.start_date, values.billing_interval, billingDay)
-        : values.start_date;
-
-      const { data: created, error } = await sb
-        .from("members")
-        .insert({
-          ...values,
-          billing_day: billingDay,
-          next_due_date: next,
-          status: "active",
-        })
-        .select("id")
-        .single();
-      if (error || !created) {
-        return { ok: false, message: error?.message ?? "Speichern fehlgeschlagen." };
-      }
-
-      if (first_paid) {
-        await sb.from("payments").insert({
-          member_id: created.id,
-          due_date: values.start_date,
-          amount: values.amount,
-          status: "paid",
-          resolved_at: new Date().toISOString(),
-        });
-      }
+      // Ratenplan kommt fest aus dem Programm (siehe lib/billing.ts → buildNewMember)
+      await createMember(billing, parsed.data);
     }
 
     // Neu angelegt oder Datum geändert und schon erreicht → direkt fällig
-    await checkDuePayments();
+    await checkDuePayments(billing);
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Unbekannter Fehler." };
+    return { ok: false, message: e instanceof Error ? e.message : t.common.unknownError };
   }
 
   refreshAll();
@@ -179,18 +145,19 @@ async function run(fn: () => Promise<void>): Promise<ActionResult> {
   try {
     await fn();
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Unbekannter Fehler." };
+    const { t } = await getI18n();
+    return { ok: false, message: e instanceof Error ? e.message : t.common.unknownError };
   }
   refreshAll();
   return { ok: true };
 }
 
 export async function markPaidAction(paymentId: string): Promise<ActionResult> {
-  return run(() => markPaymentPaid(z.uuid().parse(paymentId)));
+  return run(() => markPaymentPaid(billing, z.uuid().parse(paymentId)));
 }
 
 export async function markUnpaidAction(paymentId: string): Promise<ActionResult> {
-  return run(() => markPaymentUnpaid(z.uuid().parse(paymentId)));
+  return run(() => markPaymentUnpaid(billing, z.uuid().parse(paymentId)));
 }
 
 export async function setMemberCancelledAction(
@@ -209,12 +176,18 @@ export async function setMemberCancelledAction(
       // offene Zahlungen dieses Mitglieds schließen
       await sb.from("payments").delete().eq("member_id", id).eq("status", "pending");
     } else {
+      const { data: m } = await sb
+        .from("members")
+        .select("installments_paid, installments_total")
+        .eq("id", id)
+        .single();
+      const done = m ? m.installments_paid >= m.installments_total : false;
       const { error } = await sb
         .from("members")
-        .update({ status: "active", updated_at: new Date().toISOString() })
+        .update({ status: done ? "completed" : "active", updated_at: new Date().toISOString() })
         .eq("id", id);
       if (error) throw new Error(error.message);
-      await checkDuePayments();
+      await checkDuePayments(billing);
     }
   });
 }
@@ -231,18 +204,19 @@ export async function deleteMemberAction(memberId: string): Promise<ActionResult
 
 export async function runCheckAction(): Promise<ActionResult> {
   await requireSession();
+  const { locale, t } = await getI18n();
   try {
-    const { created } = await checkDuePayments();
+    const { created } = await checkDuePayments(billing);
     refreshAll();
     return {
       ok: true,
       message:
         created === 0
-          ? `Stand ${todayISO().split("-").reverse().join(".")}: keine neuen fälligen Zahlungen.`
-          : `${created} Zahlung${created === 1 ? "" : "en"} ist fällig.`,
+          ? t.due.checkNone(formatDate(todayISO(), locale))
+          : t.due.checkCreated(created),
     };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Unbekannter Fehler." };
+    return { ok: false, message: e instanceof Error ? e.message : t.common.unknownError };
   }
 }
 

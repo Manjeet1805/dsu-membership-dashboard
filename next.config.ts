@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Alte deutsche URLs auf die neuen englischen umleiten (falls noch Lesezeichen existieren)
+  async redirects() {
+    return [
+      { source: "/mitglieder", destination: "/members", permanent: true },
+      { source: "/faellig", destination: "/due", permanent: true },
+      { source: "/nicht-bezahlt", destination: "/unpaid", permanent: true },
+      { source: "/historie", destination: "/history", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {
