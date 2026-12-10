@@ -17,16 +17,16 @@ export const PROGRAMS: Record<ProgramId, Program> = {
   platinum: {
     id: "platinum",
     name: "Platinum",
-    currency: "USD",
+    currency: "EUR",
     installments: 2,
-    installmentAmount: 1000,
+    installmentAmount: 900,
   },
   gold: {
     id: "gold",
     name: "Gold",
     currency: "EUR",
     installments: 4,
-    installmentAmount: 850,
+    installmentAmount: 875,
   },
 };
 

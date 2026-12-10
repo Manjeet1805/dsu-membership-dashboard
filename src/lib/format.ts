@@ -22,5 +22,5 @@ export function formatMoneyMulti(
     .filter(([, v]) => v > 0)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, v]) => formatMoney(v, locale, currency));
-  return parts.length > 0 ? parts.join(" · ") : formatMoney(0, locale, "USD");
+  return parts.length > 0 ? parts.join(" · ") : formatMoney(0, locale, "EUR");
 }

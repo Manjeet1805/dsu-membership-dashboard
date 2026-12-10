@@ -44,12 +44,12 @@ beforeEach(() => {
 });
 
 describe("Mitglied anlegen", () => {
-  it("Platinum: 2 Raten à 1.000 USD, 1. Rate einen Monat nach Start", () => {
+  it("Platinum: 2 Raten à 900 EUR, 1. Rate einen Monat nach Start", () => {
     const row = buildNewMember(input({ program: "platinum", start_date: "2026-12-08" }));
     expect(row).toMatchObject({
       program: "platinum",
-      amount: 1000,
-      currency: "USD",
+      amount: 900,
+      currency: "EUR",
       installments_total: 2,
       installments_paid: 0,
       billing_interval: "monthly",
@@ -59,10 +59,10 @@ describe("Mitglied anlegen", () => {
     });
   });
 
-  it("Gold: 4 Raten à 850 EUR", () => {
+  it("Gold: 4 Raten à 875 EUR", () => {
     const row = buildNewMember(input({ program: "gold", start_date: "2026-12-08" }));
     expect(row).toMatchObject({
-      amount: 850,
+      amount: 875,
       currency: "EUR",
       installments_total: 4,
       next_due_date: "2027-01-08",
@@ -111,7 +111,7 @@ describe("Cron-Job: checkDuePayments", () => {
     const p = pendingOf(id);
     expect(p).toMatchObject({
       due_date: "2027-01-08",
-      amount: 850,
+      amount: 875,
       currency: "EUR",
       installment_no: 1,
       status: "pending",
@@ -272,14 +272,14 @@ describe("Kompletter Ratenplan", () => {
     expect(m.installments_paid).toBe(2);
 
     const paid = store.paymentsOf(id).filter((p) => p.status === "paid");
-    expect(paid.reduce((s, p) => s + (p.amount ?? 0), 0)).toBe(2000);
+    expect(paid.reduce((s, p) => s + (p.amount ?? 0), 0)).toBe(1800);
 
     for (const day of ["2027-03-08", "2027-06-08", "2028-01-08"]) {
       expect((await checkDuePayments(on(day))).created).toBe(0);
     }
   });
 
-  it("Gold: 4 aufeinanderfolgende Monate à 850 EUR, danach 'completed'", async () => {
+  it("Gold: 4 aufeinanderfolgende Monate à 875 EUR, danach 'completed'", async () => {
     const { id } = await createMember(on("2026-12-08"), input({ program: "gold" }));
     await payAllMonthly(id, ["2027-01-08", "2027-02-08", "2027-03-08", "2027-04-08"]);
 
@@ -289,7 +289,7 @@ describe("Kompletter Ratenplan", () => {
 
     const paid = store.paymentsOf(id).filter((p) => p.status === "paid");
     expect(paid).toHaveLength(4);
-    expect(paid.every((p) => p.currency === "EUR" && p.amount === 850)).toBe(true);
+    expect(paid.every((p) => p.currency === "EUR" && p.amount === 875)).toBe(true);
     expect((await checkDuePayments(on("2027-05-08"))).created).toBe(0);
   });
 

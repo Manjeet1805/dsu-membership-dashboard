@@ -5,8 +5,8 @@ Beim Anlegen wählt man nur das Programm. Der Ratenplan ist fest und kann nicht 
 
 | Programm | Raten | Währung |
 | --- | --- | --- |
-| Platinum | 2 × 1.000 (monatlich) | USD |
-| Gold | 4 × 850 (monatlich) | EUR |
+| Platinum | 2 × 900 (monatlich) | EUR |
+| Gold | 4 × 875 (monatlich) | EUR |
 
 Die Programme stehen in `src/lib/programs.ts`.
 
