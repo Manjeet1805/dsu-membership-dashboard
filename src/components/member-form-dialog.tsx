@@ -56,6 +56,8 @@ function MemberForm({
   const { t, locale } = useI18n();
   const [program, setProgram] = useState<ProgramId>(member?.program ?? "platinum");
   const [startDate, setStartDate] = useState(today);
+  const [paymentOption, setPaymentOption] = useState<"installments" | "full">("installments");
+  const paidInFull = paymentOption === "full";
   const plan = PROGRAMS[program];
   const money = (v: number) => formatMoney(v, locale, plan.currency);
   const firstDue = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
@@ -98,10 +100,12 @@ function MemberForm({
               <ProgramBadge program={member.program} />
             </div>
             <p className="mt-2 text-sm text-slate-200">
-              {t.form.planLine(
-                member.installments_total,
-                formatMoney(member.amount, locale, member.currency),
-              )}
+              {member.installments_total === 1
+                ? t.form.paidInFullLine(formatMoney(member.amount, locale, member.currency))
+                : t.form.planLine(
+                    member.installments_total,
+                    formatMoney(member.amount, locale, member.currency),
+                  )}
             </p>
             <div className="mt-3">
               <InstallmentProgress
@@ -159,6 +163,47 @@ function MemberForm({
             {e.program && <p className="mt-1 text-xs text-rose-400">{e.program}</p>}
           </fieldset>
 
+          <fieldset>
+            <legend className="label">{t.form.paymentOption}</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(
+                [
+                  {
+                    value: "installments",
+                    title: t.form.optInstallments,
+                    sub: `${plan.installments} × ${money(plan.installmentAmount)}`,
+                  },
+                  {
+                    value: "full",
+                    title: t.form.optFull,
+                    sub: t.form.optFullSub(money(programTotal(plan))),
+                  },
+                ] as const
+              ).map((o) => (
+                <label key={o.value} className="cursor-pointer">
+                  <input
+                    type="radio"
+                    name="payment_option"
+                    value={o.value}
+                    checked={paymentOption === o.value}
+                    onChange={() => setPaymentOption(o.value)}
+                    className="peer sr-only"
+                  />
+                  <span
+                    className={`block rounded-xl border bg-slate-950/60 px-4 py-3 transition peer-focus-visible:ring-2 peer-focus-visible:ring-teal-400/30 ${
+                      paymentOption === o.value
+                        ? "border-teal-400/60 bg-teal-500/10"
+                        : "border-slate-700 hover:border-slate-600"
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-slate-100">{o.title}</span>
+                    <span className="block text-xs text-slate-400">{o.sub}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           <Field label={t.form.startDate} error={e.start_date}>
             <input
               name="start_date"
@@ -168,7 +213,9 @@ function MemberForm({
               className="input"
               required
             />
-            <span className="mt-1 block text-xs text-slate-500">{t.form.startHint}</span>
+            <span className="mt-1 block text-xs text-slate-500">
+              {paidInFull ? t.form.startHintFull : t.form.startHint}
+            </span>
           </Field>
 
           {/* Ratenplan – nur Anzeige, kommt fest aus dem Programm */}
@@ -176,9 +223,13 @@ function MemberForm({
             <span className="label">{t.form.planTitle}</span>
             <dl className="grid grid-cols-3 gap-3 text-sm">
               <div>
-                <dt className="text-xs text-slate-500">{t.members.colProgress}</dt>
+                <dt className="text-xs text-slate-500">
+                  {paidInFull ? t.form.planPayment : t.members.colProgress}
+                </dt>
                 <dd className="mt-0.5 font-medium text-slate-100">
-                  {plan.installments} × {money(plan.installmentAmount)}
+                  {paidInFull
+                    ? `1 × ${money(programTotal(plan))}`
+                    : `${plan.installments} × ${money(plan.installmentAmount)}`}
                 </dd>
               </div>
               <div>
@@ -186,9 +237,17 @@ function MemberForm({
                 <dd className="mt-0.5 font-medium text-slate-100">{money(programTotal(plan))}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">{t.form.firstDue}</dt>
+                <dt className="text-xs text-slate-500">
+                  {paidInFull ? t.members.colStatus : t.form.firstDue}
+                </dt>
                 <dd className="mt-0.5 font-medium tabular-nums text-slate-100">
-                  {firstDue ? formatDate(firstDue, locale) : "–"}
+                  {paidInFull ? (
+                    <span className="text-emerald-300">{t.form.alreadyPaid}</span>
+                  ) : firstDue ? (
+                    formatDate(firstDue, locale)
+                  ) : (
+                    "–"
+                  )}
                 </dd>
               </div>
             </dl>

@@ -61,6 +61,7 @@ function buildSchemas(t: Dictionary) {
         error: t.validation.programMissing,
       }),
       start_date: isoDate,
+      payment_option: z.enum(["installments", "full"]).default("installments"),
     }),
     updateSchema: memberBase.extend({ id: z.uuid(), next_due_date: isoDate }),
   };
@@ -121,6 +122,7 @@ export async function saveMemberAction(
       const parsed = createSchema.safeParse({
         ...common,
         program: str(fd, "program"),
+        payment_option: str(fd, "payment_option") || undefined,
         start_date: str(fd, "start_date"),
       });
       if (!parsed.success) {

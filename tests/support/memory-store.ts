@@ -109,6 +109,10 @@ export class MemoryBillingStore implements BillingStore {
     Object.assign(this.member(id), patch);
   }
 
+  async insertPaidPayment(row: Parameters<BillingStore["insertPaidPayment"]>[0]) {
+    this.payments.push({ id: this.id("pay"), ...row });
+  }
+
   async insertMember(row: NewMemberRow) {
     const id = this.id("mem");
     this.members.push({ id, ...row });

@@ -56,6 +56,16 @@ export interface NewPaymentRow {
   status: "pending";
 }
 
+export interface NewPaidPaymentRow {
+  member_id: string;
+  due_date: string;
+  amount: number | null;
+  currency: string;
+  installment_no: number;
+  status: "paid";
+  resolved_at: string;
+}
+
 export interface MemberPatch {
   status?: MemberStatus;
   installments_paid?: number;
@@ -78,4 +88,6 @@ export interface BillingStore {
   updatePayment(id: string, patch: PaymentPatch): Promise<void>;
   updateMember(id: string, patch: MemberPatch): Promise<void>;
   insertMember(row: NewMemberRow): Promise<{ id: string }>;
+  /** Bereits erhaltene Zahlung protokollieren (z. B. Komplettzahlung beim Anlegen) */
+  insertPaidPayment(row: NewPaidPaymentRow): Promise<void>;
 }

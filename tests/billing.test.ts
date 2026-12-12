@@ -310,3 +310,52 @@ describe("Kompletter Ratenplan", () => {
     expect((await checkDuePayments(on("2027-05-08"))).created).toBe(0);
   });
 });
+
+describe("Komplett bezahlt (keine Raten)", () => {
+  it("Platinum komplett: 1 × 1.800 €, sofort abgeschlossen", () => {
+    const row = buildNewMember(input({ program: "platinum", payment_option: "full" }));
+    expect(row).toMatchObject({
+      amount: 1800,
+      currency: "EUR",
+      installments_total: 1,
+      installments_paid: 1,
+      status: "completed",
+    });
+  });
+
+  it("Gold komplett: 1 × 3.500 €", () => {
+    const row = buildNewMember(input({ program: "gold", payment_option: "full" }));
+    expect(row).toMatchObject({ amount: 3500, installments_total: 1, status: "completed" });
+  });
+
+  it("legt die Zahlung direkt als bezahlt in der Historie an", async () => {
+    const { id } = await createMember(
+      on("2026-12-12"),
+      input({ program: "platinum", payment_option: "full", start_date: "2026-11-20" }),
+    );
+    const payments = store.paymentsOf(id);
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({
+      status: "paid",
+      amount: 1800,
+      currency: "EUR",
+      due_date: "2026-11-20",
+      installment_no: 1,
+      resolved_at: NOW,
+    });
+  });
+
+  it("bekommt nie eine Notification", async () => {
+    const { id } = await createMember(on("2026-12-12"), input({ program: "gold", payment_option: "full" }));
+    for (const day of ["2027-01-12", "2027-02-12", "2027-06-12", "2028-01-12"]) {
+      expect((await checkDuePayments(on(day))).created).toBe(0);
+    }
+    expect(store.pendingPayments(id)).toHaveLength(0);
+    expect(store.member(id).status).toBe("completed");
+  });
+
+  it("ohne Angabe bleibt es bei Ratenzahlung", () => {
+    const row = buildNewMember(input({ program: "gold" }));
+    expect(row).toMatchObject({ installments_total: 4, amount: 875, status: "active" });
+  });
+});

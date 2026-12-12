@@ -1,6 +1,6 @@
 import type { BillingStore, NewMemberRow } from "./billing-store";
 import { dayOfMonth, nextDueDate, todayISO } from "./dates";
-import { PROGRAMS, type ProgramId } from "./programs";
+import { PROGRAMS, programTotal, type ProgramId } from "./programs";
 
 /**
  * Zahlungslogik des Dashboards. Bewusst ohne direkte Datenbank-Abhängigkeit:
@@ -22,6 +22,9 @@ function ctxNow(ctx: BillingContext) {
   return ctx.now ? ctx.now() : new Date().toISOString();
 }
 
+/** Ratenzahlung laut Programm oder alles direkt auf einmal bezahlt */
+export type PaymentOption = "installments" | "full";
+
 export interface NewMemberInput {
   name: string;
   email: string;
@@ -30,25 +33,44 @@ export interface NewMemberInput {
   notes: string | null;
   program: ProgramId;
   start_date: string;
+  /** Standard: "installments" */
+  payment_option?: PaymentOption;
 }
 
 /**
  * Baut ein neues Mitglied aus Programm + Startdatum.
- * Ratenplan kommt fest aus dem Programm; die 1. Rate ist 1 Monat nach Start fällig.
+ * - Raten: Plan kommt fest aus dem Programm; die 1. Rate ist 1 Monat nach Start fällig.
+ * - Komplett bezahlt: 1 "Rate" über den Gesamtpreis, direkt abgeschlossen.
  */
 export function buildNewMember(input: NewMemberInput): NewMemberRow {
-  const plan = PROGRAMS[input.program];
-  if (!plan) throw new Error(`Unknown program: ${input.program}`);
-  const billingDay = dayOfMonth(input.start_date);
+  const { payment_option = "installments", ...fields } = input;
+  const plan = PROGRAMS[fields.program];
+  if (!plan) throw new Error(`Unknown program: ${fields.program}`);
+  const billingDay = dayOfMonth(fields.start_date);
+
+  if (payment_option === "full") {
+    return {
+      ...fields,
+      amount: programTotal(plan),
+      currency: plan.currency,
+      installments_total: 1,
+      installments_paid: 1,
+      billing_interval: "monthly",
+      billing_day: billingDay,
+      next_due_date: fields.start_date,
+      status: "completed",
+    };
+  }
+
   return {
-    ...input,
+    ...fields,
     amount: plan.installmentAmount,
     currency: plan.currency,
     installments_total: plan.installments,
     installments_paid: 0,
     billing_interval: "monthly",
     billing_day: billingDay,
-    next_due_date: nextDueDate(input.start_date, "monthly", billingDay),
+    next_due_date: nextDueDate(fields.start_date, "monthly", billingDay),
     status: "active",
   };
 }
@@ -57,7 +79,23 @@ export async function createMember(
   ctx: BillingContext,
   input: NewMemberInput,
 ): Promise<{ id: string }> {
-  const created = await ctx.store.insertMember(buildNewMember(input));
+  const row = buildNewMember(input);
+  const created = await ctx.store.insertMember(row);
+
+  if (input.payment_option === "full") {
+    // Komplettzahlung direkt in der Historie festhalten – keine Notifications nötig
+    await ctx.store.insertPaidPayment({
+      member_id: created.id,
+      due_date: row.start_date,
+      amount: row.amount,
+      currency: row.currency,
+      installment_no: 1,
+      status: "paid",
+      resolved_at: ctxNow(ctx),
+    });
+    return created;
+  }
+
   // Liegt das Startdatum weit zurück, kann die 1. Rate schon fällig sein
   await checkDuePayments(ctx);
   return created;

@@ -53,6 +53,11 @@ export const supabaseBillingStore: BillingStore = {
     if (error) throw new Error(error.message);
   },
 
+  async insertPaidPayment(row) {
+    const { error } = await getSupabase().from("payments").insert(row);
+    if (error) throw new Error(`Recording payment: ${error.message}`);
+  },
+
   async insertMember(row) {
     const { data, error } = await getSupabase()
       .from("members")
