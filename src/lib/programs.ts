@@ -8,7 +8,7 @@ export type ProgramId = "platinum" | "gold";
 export interface Program {
   id: ProgramId;
   name: string;
-  currency: "USD" | "EUR";
+  currency: "USD";
   installments: number;
   installmentAmount: number;
 }
@@ -17,14 +17,14 @@ export const PROGRAMS: Record<ProgramId, Program> = {
   platinum: {
     id: "platinum",
     name: "Platinum",
-    currency: "EUR",
+    currency: "USD",
     installments: 2,
     installmentAmount: 900,
   },
   gold: {
     id: "gold",
     name: "Gold",
-    currency: "EUR",
+    currency: "USD",
     installments: 4,
     installmentAmount: 875,
   },

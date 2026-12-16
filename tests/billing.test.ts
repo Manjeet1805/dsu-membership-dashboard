@@ -44,12 +44,12 @@ beforeEach(() => {
 });
 
 describe("Mitglied anlegen", () => {
-  it("Platinum: 2 Raten à 900 EUR, 1. Rate einen Monat nach Start", () => {
+  it("Platinum: 2 Raten à 900 USD, 1. Rate einen Monat nach Start", () => {
     const row = buildNewMember(input({ program: "platinum", start_date: "2026-12-08" }));
     expect(row).toMatchObject({
       program: "platinum",
       amount: 900,
-      currency: "EUR",
+      currency: "USD",
       installments_total: 2,
       installments_paid: 0,
       billing_interval: "monthly",
@@ -59,11 +59,11 @@ describe("Mitglied anlegen", () => {
     });
   });
 
-  it("Gold: 4 Raten à 875 EUR", () => {
+  it("Gold: 4 Raten à 875 USD", () => {
     const row = buildNewMember(input({ program: "gold", start_date: "2026-12-08" }));
     expect(row).toMatchObject({
       amount: 875,
-      currency: "EUR",
+      currency: "USD",
       installments_total: 4,
       next_due_date: "2027-01-08",
     });
@@ -112,7 +112,7 @@ describe("Cron-Job: checkDuePayments", () => {
     expect(p).toMatchObject({
       due_date: "2027-01-08",
       amount: 875,
-      currency: "EUR",
+      currency: "USD",
       installment_no: 1,
       status: "pending",
     });
@@ -279,7 +279,7 @@ describe("Kompletter Ratenplan", () => {
     }
   });
 
-  it("Gold: 4 aufeinanderfolgende Monate à 875 EUR, danach 'completed'", async () => {
+  it("Gold: 4 aufeinanderfolgende Monate à 875 USD, danach 'completed'", async () => {
     const { id } = await createMember(on("2026-12-08"), input({ program: "gold" }));
     await payAllMonthly(id, ["2027-01-08", "2027-02-08", "2027-03-08", "2027-04-08"]);
 
@@ -289,7 +289,7 @@ describe("Kompletter Ratenplan", () => {
 
     const paid = store.paymentsOf(id).filter((p) => p.status === "paid");
     expect(paid).toHaveLength(4);
-    expect(paid.every((p) => p.currency === "EUR" && p.amount === 875)).toBe(true);
+    expect(paid.every((p) => p.currency === "USD" && p.amount === 875)).toBe(true);
     expect((await checkDuePayments(on("2027-05-08"))).created).toBe(0);
   });
 
@@ -312,18 +312,18 @@ describe("Kompletter Ratenplan", () => {
 });
 
 describe("Komplett bezahlt (keine Raten)", () => {
-  it("Platinum komplett: 1 × 1.800 €, sofort abgeschlossen", () => {
+  it("Platinum komplett: 1 × $1,800, sofort abgeschlossen", () => {
     const row = buildNewMember(input({ program: "platinum", payment_option: "full" }));
     expect(row).toMatchObject({
       amount: 1800,
-      currency: "EUR",
+      currency: "USD",
       installments_total: 1,
       installments_paid: 1,
       status: "completed",
     });
   });
 
-  it("Gold komplett: 1 × 3.500 €", () => {
+  it("Gold komplett: 1 × $3,500", () => {
     const row = buildNewMember(input({ program: "gold", payment_option: "full" }));
     expect(row).toMatchObject({ amount: 3500, installments_total: 1, status: "completed" });
   });
@@ -338,7 +338,7 @@ describe("Komplett bezahlt (keine Raten)", () => {
     expect(payments[0]).toMatchObject({
       status: "paid",
       amount: 1800,
-      currency: "EUR",
+      currency: "USD",
       due_date: "2026-11-20",
       installment_no: 1,
       resolved_at: NOW,
