@@ -73,7 +73,7 @@ export default async function OverviewPage() {
               {o.pending.map((p) => (
                 <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-100">{p.member?.name ?? t.common.unknown}</p>
+                    <p className="truncate text-sm font-medium text-slate-100">{p.member?.name ?? t.common.unknown}</p>
                     <p className="text-xs text-slate-500">
                       {formatMoney(p.amount, locale, p.currency)} · {t.overview.dueRel(relativeDays(p.due_date, o.today, t))}
                     </p>
@@ -98,7 +98,7 @@ export default async function OverviewPage() {
               {o.upcoming.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-100">{m.name}</p>
+                    <p className="truncate text-sm font-medium text-slate-100">{m.name}</p>
                     <div className="mt-1"><PlanBadge program={m.program} membership={m.membership} t={t} /></div>
                   </div>
                   <div className="text-right">
@@ -122,24 +122,30 @@ export default async function OverviewPage() {
               </Link>
             }
           >
-            <ol className="divide-y divide-slate-800/70">
-              {o.topCustomers.map((m, i) => (
-                <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="w-5 text-right text-xs font-semibold tabular-nums text-slate-500">{i + 1}</span>
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-2 truncate font-medium text-slate-100">
-                        {m.name} {isVip(m.total_paid) && <VipBadge />}
-                      </p>
-                      <div className="mt-1"><PlanBadge program={m.program} membership={m.membership} t={t} /></div>
-                    </div>
-                  </div>
-                  <p className="text-sm font-semibold tabular-nums text-slate-100">
-                    {formatMoney(m.total_paid, locale, m.currency)}
-                  </p>
-                </li>
-              ))}
-            </ol>
+            <table className="w-full text-left text-sm">
+              <tbody className="divide-y divide-slate-800/70">
+                {o.topCustomers.map((m, i) => (
+                  <tr key={m.id} className="transition hover:bg-slate-800/30">
+                    <td className="w-10 py-3.5 pl-5 text-xs font-semibold tabular-nums text-slate-500">{i + 1}</td>
+                    <td className="px-3 py-3.5">
+                      <p className="font-medium text-slate-100">{m.name}</p>
+                      <p className="text-xs text-slate-500">{m.email}</p>
+                    </td>
+                    <td className="hidden px-3 py-3.5 sm:table-cell">
+                      <PlanBadge program={m.program} membership={m.membership} t={t} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <span className="font-medium tabular-nums text-slate-100">
+                          {formatMoney(m.total_paid, locale, m.currency)}
+                        </span>
+                        {isVip(m.total_paid) && <VipBadge />}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </SectionCard>
         </div>
       )}
@@ -160,7 +166,7 @@ export default async function OverviewPage() {
                   <div className="flex min-w-0 items-center gap-3">
                     <Wallet className="h-4 w-4 shrink-0 text-rose-400" />
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-100">{p.member?.name}</p>
+                      <p className="truncate text-sm font-medium text-slate-100">{p.member?.name}</p>
                       <p className="text-xs text-slate-500">{p.member?.email}</p>
                     </div>
                   </div>
