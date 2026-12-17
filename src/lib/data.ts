@@ -1,7 +1,8 @@
 import "server-only";
 import { getSupabase } from "./supabase";
 import { addDaysISO, todayISO } from "./dates";
-import type { Member, PaymentWithMember } from "./types";
+import { INTERVAL_MONTHS, type Member, type PaymentWithMember } from "./types";
+import { sumPaidByMember } from "./value";
 
 /** Beträge je Währung, z. B. { USD: 1000, EUR: 1700 } */
 export type MoneyByCurrency = Record<string, number>;
@@ -12,7 +13,7 @@ function addMoney(acc: MoneyByCurrency, currency: string, amount: number | null)
 }
 
 const PAYMENT_SELECT =
-  "id, member_id, due_date, amount, currency, installment_no, status, resolved_at, created_at, member:members(id, name, email, phone, program, installments_total, status)";
+  "id, member_id, due_date, amount, currency, installment_no, status, resolved_at, created_at, member:members(id, name, email, phone, program, membership, installments_total, status)";
 
 function toNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -20,21 +21,25 @@ function toNumber(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function normalizeMember(row: Member): Member {
-  return { ...row, amount: toNumber(row.amount) };
+function normalizeMember(row: Member, totalPaid = 0): Member {
+  return { ...row, amount: toNumber(row.amount), total_paid: totalPaid };
 }
 
 function normalizePayment(row: PaymentWithMember): PaymentWithMember {
   return { ...row, amount: toNumber(row.amount) };
 }
 
+/** Alle Mitglieder inkl. Kundenwert (Summe aller bezahlten Zahlungen) */
 export async function getMembers(): Promise<Member[]> {
-  const { data, error } = await getSupabase()
-    .from("members")
-    .select("*")
-    .order("next_due_date", { ascending: true });
-  if (error) throw new Error(`Loading members: ${error.message}`);
-  return (data as Member[]).map(normalizeMember);
+  const sb = getSupabase();
+  const [membersRes, paidRes] = await Promise.all([
+    sb.from("members").select("*").order("next_due_date", { ascending: true }),
+    sb.from("payments").select("member_id, amount").eq("status", "paid"),
+  ]);
+  if (membersRes.error) throw new Error(`Loading members: ${membersRes.error.message}`);
+  if (paidRes.error) throw new Error(`Loading paid totals: ${paidRes.error.message}`);
+  const totals = sumPaidByMember(paidRes.data ?? []);
+  return (membersRes.data as Member[]).map((m) => normalizeMember(m, totals.get(m.id) ?? 0));
 }
 
 export async function getPendingPayments(): Promise<PaymentWithMember[]> {
@@ -90,6 +95,7 @@ export interface Overview {
   outstanding: MoneyByCurrency;
   completedCount: number;
   upcoming: Member[];
+  topCustomers: Member[];
   pending: PaymentWithMember[];
   unpaid: PaymentWithMember[];
 }
@@ -115,11 +121,17 @@ export async function getOverview(): Promise<Overview> {
   const monthlyRevenue: MoneyByCurrency = {};
   const outstanding: MoneyByCurrency = {};
   for (const m of members) {
-    if (m.status === "active" || m.status === "due") addMoney(monthlyRevenue, m.currency, m.amount);
+    // Auf den Monat umgerechnet (6-Monats-Membership zählt mit 1/6)
+    if ((m.status === "active" || m.status === "due") && m.amount) {
+      addMoney(monthlyRevenue, m.currency, m.amount / INTERVAL_MONTHS[m.billing_interval]);
+    }
     if (m.status !== "cancelled" && m.status !== "completed" && m.amount) {
-      addMoney(outstanding, m.currency, m.amount * (m.installments_total - m.installments_paid));
+      if (m.installments_total !== null) {
+        addMoney(outstanding, m.currency, m.amount * (m.installments_total - m.installments_paid));
+      }
     }
   }
+  for (const c of Object.keys(monthlyRevenue)) monthlyRevenue[c] = Math.round(monthlyRevenue[c]);
   const paidThisMonth: MoneyByCurrency = {};
   for (const p of paidRes.data ?? []) addMoney(paidThisMonth, p.currency, toNumber(p.amount));
 
@@ -138,6 +150,10 @@ export async function getOverview(): Promise<Overview> {
     outstanding,
     completedCount: members.filter((m) => m.status === "completed").length,
     upcoming,
+    topCustomers: [...members]
+      .filter((m) => m.total_paid > 0)
+      .sort((a, b) => b.total_paid - a.total_paid)
+      .slice(0, 5),
     pending: pending.slice(0, 6),
     unpaid: unpaid.slice(0, 6),
   };

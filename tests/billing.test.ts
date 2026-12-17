@@ -5,6 +5,7 @@ import {
   createMember,
   markPaymentPaid,
   markPaymentUnpaid,
+  renewMember,
   type BillingContext,
   type NewMemberInput,
 } from "@/lib/billing";
@@ -357,5 +358,123 @@ describe("Komplett bezahlt (keine Raten)", () => {
   it("ohne Angabe bleibt es bei Ratenzahlung", () => {
     const row = buildNewMember(input({ program: "gold" }));
     expect(row).toMatchObject({ installments_total: 4, amount: 875, status: "active" });
+  });
+});
+
+describe("Renewal-Membership", () => {
+  /** Platinum komplett bezahlt → abgeschlossen, bereit zum Verlängern */
+  async function completedMember() {
+    const { id } = await createMember(
+      on("2026-12-01"),
+      input({ program: "platinum", payment_option: "full", start_date: "2026-12-01" }),
+    );
+    expect(store.member(id).status).toBe("completed");
+    return id;
+  }
+
+  it("monatlich $167: erste Zahlung bei Verlängerung, nächste in 1 Monat", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-15"), id, { membership: "monthly", start_date: "2027-01-15" });
+
+    const m = store.member(id);
+    expect(m).toMatchObject({
+      membership: "monthly",
+      status: "active",
+      amount: 167,
+      currency: "USD",
+      billing_interval: "monthly",
+      installments_total: null,
+      installments_paid: 1,
+      next_due_date: "2027-02-15",
+      renewed_at: "2027-01-15",
+    });
+    const renewalPayment = store.paymentsOf(id).find((p) => p.due_date === "2027-01-15");
+    expect(renewalPayment).toMatchObject({ status: "paid", amount: 167 });
+  });
+
+  it("monatlich läuft unbegrenzt weiter (kein Abschluss nach X Raten)", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-15"), id, { membership: "monthly", start_date: "2027-01-15" });
+
+    const months = ["2027-02-15", "2027-03-15", "2027-04-15", "2027-05-15", "2027-06-15", "2027-07-15", "2027-08-15"];
+    for (const [i, day] of months.entries()) {
+      expect((await checkDuePayments(on(day))).created, `Notification am ${day}`).toBe(1);
+      const p = pendingOf(id);
+      expect(p).toMatchObject({ due_date: day, amount: 167, installment_no: i + 2 });
+      await markPaymentPaid(on(day), p.id);
+    }
+    expect(store.member(id)).toMatchObject({ status: "active", installments_paid: 8, next_due_date: "2027-09-15" });
+  });
+
+  it("6 Monate $617: Zahlung alle 6 Monate, dazwischen keine Notification", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-10"), id, { membership: "semiannual", start_date: "2027-01-10" });
+
+    const m = store.member(id);
+    expect(m).toMatchObject({ amount: 617, billing_interval: "semiannual", next_due_date: "2027-07-10" });
+
+    for (const day of ["2027-02-10", "2027-04-10", "2027-07-09"]) {
+      expect((await checkDuePayments(on(day))).created).toBe(0);
+    }
+    await checkDuePayments(on("2027-07-10"));
+    const p = pendingOf(id);
+    expect(p).toMatchObject({ amount: 617, installment_no: 2 });
+    await markPaymentPaid(on("2027-07-10"), p.id);
+    expect(store.member(id)).toMatchObject({ status: "active", next_due_date: "2028-01-10" });
+  });
+
+  it("ohne erhaltene erste Zahlung ist sie sofort fällig", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-15"), id, {
+      membership: "monthly",
+      start_date: "2027-01-15",
+      first_paid: false,
+    });
+    expect(pendingOf(id)).toMatchObject({ due_date: "2027-01-15", amount: 167, installment_no: 1 });
+    expect(store.member(id).status).toBe("due");
+  });
+
+  it("nicht bezahlt → landet unter 'Nicht bezahlt', 'Doch bezahlt' führt weiter", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-15"), id, { membership: "monthly", start_date: "2027-01-15" });
+    await checkDuePayments(on("2027-02-15"));
+    const p = pendingOf(id);
+    await markPaymentUnpaid(on("2027-02-16"), p.id);
+    expect(store.member(id).status).toBe("unpaid");
+    expect((await checkDuePayments(on("2027-03-15"))).created).toBe(0);
+
+    await markPaymentPaid(on("2027-02-20"), p.id);
+    expect(store.member(id)).toMatchObject({ status: "active", next_due_date: "2027-03-15" });
+  });
+
+  it("gekündigte Membership bekommt keine Notifications mehr und kann neu verlängert werden", async () => {
+    const id = await completedMember();
+    await renewMember(on("2027-01-15"), id, { membership: "monthly", start_date: "2027-01-15" });
+    await store.updateMember(id, { status: "cancelled" });
+    expect((await checkDuePayments(on("2027-05-15"))).created).toBe(0);
+
+    await renewMember(on("2027-06-01"), id, { membership: "semiannual", start_date: "2027-06-01" });
+    expect(store.member(id)).toMatchObject({ membership: "semiannual", status: "active", next_due_date: "2027-12-01" });
+  });
+
+  it("laufende Mitglieder (noch im Ratenplan) können nicht verlängert werden", async () => {
+    const { id } = await createMember(on("2026-12-08"), input({ program: "gold" }));
+    await expect(
+      renewMember(on("2027-01-01"), id, { membership: "monthly", start_date: "2027-01-01" }),
+    ).rejects.toThrow("Only completed or cancelled");
+  });
+
+  it("Gold-Ratenplan abgeschlossen → Renewal möglich, Historie bleibt", async () => {
+    const { id } = await createMember(on("2026-12-08"), input({ program: "gold" }));
+    for (const day of ["2027-01-08", "2027-02-08", "2027-03-08", "2027-04-08"]) {
+      await checkDuePayments(on(day));
+      await markPaymentPaid(on(day), pendingOf(id).id);
+    }
+    expect(store.member(id).status).toBe("completed");
+    await renewMember(on("2027-04-20"), id, { membership: "monthly", start_date: "2027-04-20" });
+
+    const paid = store.paymentsOf(id).filter((p) => p.status === "paid");
+    expect(paid).toHaveLength(5);
+    expect(paid.reduce((s, p) => s + (p.amount ?? 0), 0)).toBe(4 * 875 + 167);
   });
 });

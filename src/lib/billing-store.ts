@@ -1,5 +1,5 @@
 import type { BillingInterval, MemberStatus, PaymentStatus } from "./types";
-import type { ProgramId } from "./programs";
+import type { MembershipId, ProgramId } from "./programs";
 
 /**
  * Alles, was die Zahlungslogik an Datenbank braucht – als Interface,
@@ -13,7 +13,8 @@ export interface DueMemberRow {
   amount: number | null;
   currency: string;
   installments_paid: number;
-  installments_total: number;
+  /** null = laufende Membership ohne Ende */
+  installments_total: number | null;
 }
 
 export interface PaymentWithBillingInfo {
@@ -25,8 +26,13 @@ export interface PaymentWithBillingInfo {
     billing_interval: BillingInterval;
     billing_day: number;
     installments_paid: number;
-    installments_total: number;
+    installments_total: number | null;
   } | null;
+}
+
+export interface MemberBasics {
+  id: string;
+  status: MemberStatus;
 }
 
 export interface NewMemberRow {
@@ -69,8 +75,15 @@ export interface NewPaidPaymentRow {
 export interface MemberPatch {
   status?: MemberStatus;
   installments_paid?: number;
+  installments_total?: number | null;
   next_due_date?: string;
   updated_at?: string;
+  membership?: MembershipId | null;
+  renewed_at?: string | null;
+  amount?: number;
+  currency?: string;
+  billing_interval?: BillingInterval;
+  billing_day?: number;
 }
 
 export interface PaymentPatch {
@@ -85,6 +98,7 @@ export interface BillingStore {
   insertPendingPayments(rows: NewPaymentRow[]): Promise<void>;
   setMembersStatus(ids: string[], status: MemberStatus, updatedAt: string): Promise<void>;
   getPayment(id: string): Promise<PaymentWithBillingInfo | null>;
+  getMember(id: string): Promise<MemberBasics | null>;
   updatePayment(id: string, patch: PaymentPatch): Promise<void>;
   updateMember(id: string, patch: MemberPatch): Promise<void>;
   insertMember(row: NewMemberRow): Promise<{ id: string }>;

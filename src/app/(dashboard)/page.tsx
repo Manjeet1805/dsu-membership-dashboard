@@ -13,7 +13,8 @@ import { requireSession } from "@/lib/session";
 import { getI18n } from "@/lib/i18n/server";
 import { daysBetween, formatDate, relativeDays } from "@/lib/dates";
 import { formatMoney, formatMoneyMulti } from "@/lib/format";
-import { PageHeader, ProgramBadge, SectionCard, StatCard } from "@/components/ui";
+import { PageHeader, PlanBadge, SectionCard, StatCard, VipBadge } from "@/components/ui";
+import { isVip } from "@/lib/programs";
 import { AddMemberButton } from "@/components/member-form-dialog";
 import { PaymentDecision } from "@/components/action-buttons";
 
@@ -98,7 +99,7 @@ export default async function OverviewPage() {
                 <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0">
                     <p className="truncate font-medium text-slate-100">{m.name}</p>
-                    <div className="mt-1"><ProgramBadge program={m.program} /></div>
+                    <div className="mt-1"><PlanBadge program={m.program} membership={m.membership} t={t} /></div>
                   </div>
                   <div className="text-right">
                     <p className="text-sm tabular-nums text-slate-200">{formatDate(m.next_due_date, locale)}</p>
@@ -110,6 +111,38 @@ export default async function OverviewPage() {
           )}
         </SectionCard>
       </div>
+
+      {o.topCustomers.length > 0 && (
+        <div className="mt-6">
+          <SectionCard
+            title={t.overview.topCustomers}
+            action={
+              <Link href="/members" className="flex items-center gap-1 text-xs text-teal-300 hover:text-teal-200">
+                {t.common.viewAll} <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            }
+          >
+            <ol className="divide-y divide-slate-800/70">
+              {o.topCustomers.map((m, i) => (
+                <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-5 text-right text-xs font-semibold tabular-nums text-slate-500">{i + 1}</span>
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-2 truncate font-medium text-slate-100">
+                        {m.name} {isVip(m.total_paid) && <VipBadge />}
+                      </p>
+                      <div className="mt-1"><PlanBadge program={m.program} membership={m.membership} t={t} /></div>
+                    </div>
+                  </div>
+                  <p className="text-sm font-semibold tabular-nums text-slate-100">
+                    {formatMoney(m.total_paid, locale, m.currency)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </SectionCard>
+        </div>
+      )}
 
       {o.unpaid.length > 0 && (
         <div className="mt-6">

@@ -8,7 +8,20 @@ Beim Anlegen wählt man nur das Programm. Der Ratenplan ist fest und kann nicht 
 | Platinum | 2 × 900 (monatlich) | USD |
 | Gold | 4 × 875 (monatlich) | USD |
 
-Die Programme stehen in `src/lib/programs.ts`.
+Optional „Komplett bezahlt“: der volle Betrag auf einmal, der Member ist sofort abgeschlossen.
+
+**Renewal:** Nach Ende des Programms (abgeschlossen oder gekündigt) kann ein Member über „Renew“ als fortlaufende Membership weiterlaufen:
+
+| Membership | Zahlung |
+| --- | --- |
+| Monthly | $167 jeden Monat |
+| 6-Month | $617 alle 6 Monate |
+
+Memberships laufen ohne Ende, bis jemand gekündigt wird.
+
+**Kundenwert:** Pro Member wird angezeigt, was er insgesamt schon bezahlt hat. Die Liste lässt sich danach sortieren, ab $3,000 gilt ein Kunde als **VIP**.
+
+Programme, Memberships und die VIP-Schwelle stehen in `src/lib/programs.ts`.
 
 **Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Supabase (Postgres) · Vercel Cron · Zod · date-fns · lucide-react · Sprachen EN/DE
 

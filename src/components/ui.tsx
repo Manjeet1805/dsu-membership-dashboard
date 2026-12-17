@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import type { MemberStatus, PaymentStatus } from "@/lib/types";
-import { PROGRAMS, type ProgramId } from "@/lib/programs";
+import { PROGRAMS, type MembershipId, type ProgramId } from "@/lib/programs";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 
 type IconType = ComponentType<{ className?: string }>;
@@ -86,6 +86,53 @@ export function ProgramBadge({ program }: { program: ProgramId }) {
       {PROGRAMS[program]?.name ?? program}
     </span>
   );
+}
+
+/** Renewal-Membership, sonst ursprüngliches Programm */
+export function PlanBadge({
+  program,
+  membership,
+  t,
+}: {
+  program: ProgramId;
+  membership: MembershipId | null;
+  t: Dictionary;
+}) {
+  if (!membership) return <ProgramBadge program={program} />;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-violet-500/10 px-2.5 py-0.5 text-xs font-semibold text-violet-300 ring-1 ring-inset ring-violet-400/25">
+      <span className="h-1.5 w-1.5 rounded-full bg-violet-300" />
+      {t.membership[membership].short}
+    </span>
+  );
+}
+
+export function VipBadge() {
+  return (
+    <span className="inline-flex items-center rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 ring-1 ring-inset ring-amber-300/30">
+      VIP
+    </span>
+  );
+}
+
+/** Raten-Fortschritt – bei laufender Membership nur die Anzahl Zahlungen */
+export function PaymentProgress({
+  paid,
+  total,
+  t,
+}: {
+  paid: number;
+  total: number | null;
+  t: Dictionary;
+}) {
+  if (total === null) {
+    return (
+      <div className="min-w-24">
+        <p className="text-xs tabular-nums text-slate-300">{t.members.ongoing(paid)}</p>
+      </div>
+    );
+  }
+  return <InstallmentProgress paid={paid} total={total} label={t.members.progress(paid, total)} />;
 }
 
 /** Fortschrittsbalken für bezahlte Raten */

@@ -5,8 +5,11 @@ import type {
 } from "@/lib/billing-store";
 import type { PaymentStatus } from "@/lib/types";
 
-export interface StoredMember extends NewMemberRow {
+export interface StoredMember extends Omit<NewMemberRow, "installments_total"> {
   id: string;
+  installments_total: number | null;
+  membership?: "monthly" | "semiannual" | null;
+  renewed_at?: string | null;
   updated_at?: string;
 }
 
@@ -97,6 +100,11 @@ export class MemoryBillingStore implements BillingStore {
           }
         : null,
     };
+  }
+
+  async getMember(id: string) {
+    const m = this.members.find((x) => x.id === id);
+    return m ? { id: m.id, status: m.status } : null;
   }
 
   async updatePayment(id: string, patch: { status: PaymentStatus; resolved_at: string }) {

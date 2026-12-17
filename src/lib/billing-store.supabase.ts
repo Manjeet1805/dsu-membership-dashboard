@@ -43,6 +43,16 @@ export const supabaseBillingStore: BillingStore = {
     return (data as unknown as PaymentWithBillingInfo) ?? null;
   },
 
+  async getMember(id) {
+    const { data, error } = await getSupabase()
+      .from("members")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ?? null;
+  },
+
   async updatePayment(id, patch) {
     const { error } = await getSupabase().from("payments").update(patch).eq("id", id);
     if (error) throw new Error(error.message);

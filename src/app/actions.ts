@@ -12,12 +12,13 @@ import {
   createMember,
   markPaymentPaid,
   markPaymentUnpaid,
+  renewMember,
   type BillingContext,
 } from "@/lib/billing";
 import { supabaseBillingStore } from "@/lib/billing-store.supabase";
 import { dayOfMonth, formatDate, todayISO } from "@/lib/dates";
 import { getI18n } from "@/lib/i18n/server";
-import { PROGRAM_IDS, type ProgramId } from "@/lib/programs";
+import { MEMBERSHIP_IDS, PROGRAM_IDS, type MembershipId, type ProgramId } from "@/lib/programs";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 
 export type FormState = {
@@ -152,6 +153,39 @@ async function run(fn: () => Promise<void>): Promise<ActionResult> {
   }
   refreshAll();
   return { ok: true };
+}
+
+export async function renewMemberAction(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const { t } = await getI18n();
+  const parsed = z
+    .object({
+      member_id: z.uuid(),
+      membership: z.enum(MEMBERSHIP_IDS as [MembershipId, ...MembershipId[]], {
+        error: t.validation.programMissing,
+      }),
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, t.validation.dateInvalid),
+      first_paid: z.boolean(),
+    })
+    .safeParse({
+      member_id: str(fd, "member_id"),
+      membership: str(fd, "membership"),
+      start_date: str(fd, "start_date"),
+      first_paid: fd.get("first_paid") === "on",
+    });
+  if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) };
+
+  try {
+    const { member_id, ...input } = parsed.data;
+    await renewMember(billing, member_id, input);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : t.common.unknownError };
+  }
+  refreshAll();
+  return { ok: true, ts: Date.now() };
 }
 
 export async function markPaidAction(paymentId: string): Promise<ActionResult> {

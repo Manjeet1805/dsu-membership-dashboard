@@ -5,7 +5,7 @@ import { getPendingPayments } from "@/lib/data";
 import { requireSession } from "@/lib/session";
 import { formatDate, relativeDays, todayISO } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { EmptyState, PageHeader, ProgramBadge } from "@/components/ui";
+import { EmptyState, PageHeader, PlanBadge } from "@/components/ui";
 import { PaymentDecision, RunCheckButton } from "@/components/action-buttons";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -51,10 +51,12 @@ export default async function DuePage() {
                 </div>
                 <div className="text-right">
                   <p className="text-lg font-semibold tabular-nums text-slate-50">{formatMoney(p.amount, locale, p.currency)}</p>
-                  {p.member && <ProgramBadge program={p.member.program} />}
+                  {p.member && <PlanBadge program={p.member.program} membership={p.member.membership} t={t} />}
                   {p.member && p.installment_no && (
                     <p className="mt-1 text-xs text-slate-400">
-                      {t.due.installment(p.installment_no, p.member.installments_total)}
+                      {p.member.installments_total === null
+                        ? t.due.payment(p.installment_no)
+                        : t.due.installment(p.installment_no, p.member.installments_total)}
                     </p>
                   )}
                 </div>

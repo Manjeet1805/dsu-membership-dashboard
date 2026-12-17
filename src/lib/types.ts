@@ -1,4 +1,4 @@
-import type { ProgramId } from "./programs";
+import type { MembershipId, ProgramId } from "./programs";
 
 export type BillingInterval = "monthly" | "semiannual";
 export type MemberStatus = "active" | "due" | "unpaid" | "completed" | "cancelled";
@@ -13,8 +13,12 @@ export interface Member {
   program: ProgramId;
   amount: number | null;
   currency: string;
-  installments_total: number;
+  /** null = laufende Renewal-Membership ohne Ende */
+  installments_total: number | null;
   installments_paid: number;
+  /** Renewal-Plan (null = noch im ursprünglichen Programm) */
+  membership: MembershipId | null;
+  renewed_at: string | null;
   billing_interval: BillingInterval;
   billing_day: number;
   start_date: string;
@@ -23,6 +27,8 @@ export interface Member {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** Summe aller bezahlten Zahlungen (berechnet, nicht in der DB) */
+  total_paid: number;
 }
 
 export interface Payment {
@@ -39,7 +45,14 @@ export interface Payment {
 
 export type PaymentMember = Pick<
   Member,
-  "id" | "name" | "email" | "phone" | "program" | "installments_total" | "status"
+  | "id"
+  | "name"
+  | "email"
+  | "phone"
+  | "program"
+  | "membership"
+  | "installments_total"
+  | "status"
 >;
 
 export interface PaymentWithMember extends Payment {

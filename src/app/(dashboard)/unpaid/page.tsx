@@ -5,7 +5,7 @@ import { getUnpaidPayments } from "@/lib/data";
 import { requireSession } from "@/lib/session";
 import { daysBetween, formatDate, todayISO } from "@/lib/dates";
 import { formatMoney, formatMoneyMulti } from "@/lib/format";
-import { EmptyState, PageHeader, ProgramBadge } from "@/components/ui";
+import { EmptyState, PageHeader, PlanBadge } from "@/components/ui";
 import { ConfirmButton, LatePaidButton } from "@/components/action-buttons";
 import { setMemberCancelledAction } from "@/app/actions";
 
@@ -46,10 +46,12 @@ export default async function UnpaidPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-base font-semibold text-slate-50">{p.member?.name}</p>
-                      {p.member && <ProgramBadge program={p.member.program} />}
+                      {p.member && <PlanBadge program={p.member.program} membership={p.member.membership} t={t} />}
                       {p.member && p.installment_no && (
                         <span className="text-xs text-slate-400">
-                          {t.due.installment(p.installment_no, p.member.installments_total)}
+                          {p.member.installments_total === null
+                        ? t.due.payment(p.installment_no)
+                        : t.due.installment(p.installment_no, p.member.installments_total)}
                         </span>
                       )}
                     </div>

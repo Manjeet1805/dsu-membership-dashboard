@@ -1,6 +1,12 @@
 import type { BillingStore, NewMemberRow } from "./billing-store";
 import { dayOfMonth, nextDueDate, todayISO } from "./dates";
-import { PROGRAMS, programTotal, type ProgramId } from "./programs";
+import {
+  MEMBERSHIPS,
+  PROGRAMS,
+  programTotal,
+  type MembershipId,
+  type ProgramId,
+} from "./programs";
 
 /**
  * Zahlungslogik des Dashboards. Bewusst ohne direkte Datenbank-Abhängigkeit:
@@ -116,7 +122,10 @@ export async function checkDuePayments(ctx: BillingContext): Promise<{ created: 
       due_date: m.next_due_date,
       amount: m.amount,
       currency: m.currency,
-      installment_no: Math.min(m.installments_paid + 1, m.installments_total),
+      installment_no:
+        m.installments_total === null
+          ? m.installments_paid + 1
+          : Math.min(m.installments_paid + 1, m.installments_total),
       status: "pending" as const,
     })),
   );
@@ -145,7 +154,8 @@ export async function markPaymentPaid(ctx: BillingContext, paymentId: string): P
 
   const m = payment.member;
   const paidCount = m.installments_paid + 1;
-  if (paidCount >= m.installments_total) {
+  // Laufende Membership (installments_total = null) endet nie von selbst
+  if (m.installments_total !== null && paidCount >= m.installments_total) {
     await ctx.store.updateMember(m.id, {
       status: "completed",
       installments_paid: paidCount,
@@ -176,4 +186,65 @@ export async function markPaymentUnpaid(ctx: BillingContext, paymentId: string):
   const now = ctxNow(ctx);
   await ctx.store.updatePayment(paymentId, { status: "unpaid", resolved_at: now });
   await ctx.store.updateMember(payment.member.id, { status: "unpaid", updated_at: now });
+}
+
+export interface RenewalInput {
+  membership: MembershipId;
+  /** Startdatum der Verlängerung */
+  start_date: string;
+  /** Erste Zahlung wurde beim Verlängern schon bezahlt (Standard: ja) */
+  first_paid?: boolean;
+}
+
+/**
+ * Renewal: Ein Mitglied, dessen Coaching abgeschlossen (oder gekündigt) ist,
+ * läuft als Membership weiter – monatlich oder alle 6 Monate, ohne festes Ende.
+ * Die bisherige Zahlungshistorie bleibt erhalten (zählt zum Kundenwert).
+ */
+export async function renewMember(
+  ctx: BillingContext,
+  memberId: string,
+  input: RenewalInput,
+): Promise<void> {
+  const member = await ctx.store.getMember(memberId);
+  if (!member) throw new Error("Member not found.");
+  if (member.status !== "completed" && member.status !== "cancelled") {
+    throw new Error("Only completed or cancelled members can be renewed.");
+  }
+  const plan = MEMBERSHIPS[input.membership];
+  if (!plan) throw new Error(`Unknown membership: ${input.membership}`);
+
+  const firstPaid = input.first_paid ?? true;
+  const billingDay = dayOfMonth(input.start_date);
+  const now = ctxNow(ctx);
+
+  await ctx.store.updateMember(memberId, {
+    membership: plan.id,
+    renewed_at: input.start_date,
+    amount: plan.amount,
+    currency: plan.currency,
+    billing_interval: plan.interval,
+    billing_day: billingDay,
+    installments_total: null,
+    installments_paid: firstPaid ? 1 : 0,
+    next_due_date: firstPaid
+      ? nextDueDate(input.start_date, plan.interval, billingDay)
+      : input.start_date,
+    status: "active",
+    updated_at: now,
+  });
+
+  if (firstPaid) {
+    await ctx.store.insertPaidPayment({
+      member_id: memberId,
+      due_date: input.start_date,
+      amount: plan.amount,
+      currency: plan.currency,
+      installment_no: 1,
+      status: "paid",
+      resolved_at: now,
+    });
+  }
+
+  await checkDuePayments(ctx);
 }

@@ -30,7 +30,9 @@ create table if not exists public.members (
   program            program not null default 'platinum',
   amount             numeric(10, 2),            -- Betrag pro Rate
   currency           text not null default 'USD',
-  installments_total smallint not null default 2,
+  installments_total smallint default 2,       -- null = laufende Renewal-Membership
+  membership         text check (membership in ('monthly', 'semiannual')),
+  renewed_at         date,
   installments_paid  smallint not null default 0,
   billing_interval   billing_interval not null default 'monthly',
   billing_day        smallint not null check (billing_day between 1 and 31),

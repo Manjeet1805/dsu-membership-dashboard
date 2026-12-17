@@ -14,7 +14,7 @@ import { formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { dayOfMonth, formatDate, nextDueDate } from "@/lib/dates";
 import { PROGRAM_IDS, PROGRAMS, programTotal, type ProgramId } from "@/lib/programs";
-import { InstallmentProgress, ProgramBadge } from "./ui";
+import { PaymentProgress, PlanBadge } from "./ui";
 
 const BUDGET_OPTIONS = ["$300", "$500-$1000", "$1000-$2500", "$2500+"];
 
@@ -97,10 +97,14 @@ function MemberForm({
           <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
             <div className="flex items-center justify-between gap-3">
               <span className="label mb-0">{t.form.planTitle}</span>
-              <ProgramBadge program={member.program} />
+              <PlanBadge program={member.program} membership={member.membership} t={t} />
             </div>
             <p className="mt-2 text-sm text-slate-200">
-              {member.installments_total === 1
+              {member.membership
+                ? t.membership[member.membership].sub(
+                    formatMoney(member.amount, locale, member.currency),
+                  )
+                : member.installments_total === 1 || member.installments_total === null
                 ? t.form.paidInFullLine(formatMoney(member.amount, locale, member.currency))
                 : t.form.planLine(
                     member.installments_total,
@@ -108,11 +112,7 @@ function MemberForm({
                   )}
             </p>
             <div className="mt-3">
-              <InstallmentProgress
-                paid={member.installments_paid}
-                total={member.installments_total}
-                label={t.members.progress(member.installments_paid, member.installments_total)}
-              />
+              <PaymentProgress paid={member.installments_paid} total={member.installments_total} t={t} />
             </div>
             <p className="mt-2 text-xs text-slate-500">{t.form.planLocked}</p>
           </div>
